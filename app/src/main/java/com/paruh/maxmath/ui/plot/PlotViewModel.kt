@@ -1,0 +1,193 @@
+package com.paruh.maxmath.ui.plot
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.paruh.maxmath.engine.CalcRequest
+import com.paruh.maxmath.engine.CalcResponse
+import com.paruh.maxmath.engine.EngineClient
+import com.paruh.maxmath.engine.MaximaEngine
+import com.paruh.maxmath.engine.PlotAnnotations
+import com.paruh.maxmath.engine.PlotKind
+import com.paruh.maxmath.engine.PlotTask
+import com.paruh.maxmath.parser.Expr
+import com.paruh.maxmath.parser.MathInputParser
+import com.paruh.maxmath.ui.plot.gl.GlMesh
+import com.paruh.maxmath.ui.plot.gl.PlotGlMesh
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.paruh.maxmath.R
+import org.json.JSONObject
+import java.util.UUID
+
+data class PlotUiState(
+    val loading: Boolean = false,
+    val error: String? = null,
+    val imagePath: String? = null,
+    val annotations: PlotAnnotations? = null,
+    val functionsAst: List<Expr>? = null,
+    val glMesh: GlMesh? = null,
+    val glRange: PlotRange? = null,
+    val range: PlotRange? = null,
+)
+
+fun interface PlotEngine {
+    suspend fun compute(request: CalcRequest): CalcResponse
+}
+
+class EnginePlotEngine(context: Context) : PlotEngine {
+    private val client = EngineClient(context.applicationContext)
+    override suspend fun compute(request: CalcRequest): CalcResponse = client.compute(request)
+}
+
+/**
+ * 绘图视图模型：
+ * - 2D 完整渲染仍走引擎（Matplotlib + Maxima 标注），实时画布用同一份 AST。
+ * - 3D/等高线不走引擎，本地解析表达式并构建 GPU 网格，拖动只更新视图矩阵。
+ */
+class PlotViewModel(
+    private val engine: PlotEngine,
+    private val context: Context,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(PlotUiState())
+    val state: StateFlow<PlotUiState> = _state.asStateFlow()
+
+    private var job: Job? = null
+
+    fun regenerate(task: PlotTask) {
+        job?.cancel()
+        if (task.kind == PlotKind.PLOT_2D) {
+            MaximaEngine.cancel()
+        }
+        _state.value = PlotUiState(loading = true)
+        job = viewModelScope.launch {
+            when (task.kind) {
+                PlotKind.PLOT_2D -> regenerate2d(task)
+                PlotKind.PLOT_3D, PlotKind.CONTOUR -> regenerateGl(task)
+            }
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+        MaximaEngine.cancel()
+        _state.value = PlotUiState()
+    }
+
+    private suspend fun regenerate2d(task: PlotTask) {
+        val asts = try {
+            task.functions.map { MathInputParser.parseExpression(it.trim()) }
+        } catch (e: Exception) {
+            _state.value = PlotUiState(
+                loading = false,
+                error = expressionError(e),
+            )
+            return
+        }
+        val range = parseRange(task).getOrNull()
+        val request = CalcRequest(UUID.randomUUID().toString(), task)
+        val response = try {
+            engine.compute(request)
+        } catch (e: Exception) {
+            _state.value = PlotUiState(
+                loading = false,
+                error = e.message ?: context.getString(R.string.error_plot_failed),
+            )
+            return
+        }
+        _state.value = if (response.ok) {
+            PlotUiState(
+                loading = false,
+                imagePath = response.result?.imagePath,
+                annotations = annotationsFrom(response.result?.extra),
+                functionsAst = asts,
+                range = range,
+            )
+        } else {
+            PlotUiState(
+                loading = false,
+                error = response.error ?: context.getString(R.string.error_plot_failed),
+            )
+        }
+    }
+
+    private suspend fun regenerateGl(task: PlotTask) {
+        val expr = try {
+            MathInputParser.parseExpression(task.expression.trim())
+        } catch (e: Exception) {
+            _state.value = PlotUiState(
+                loading = false,
+                error = expressionError(e),
+            )
+            return
+        }
+        val range = parseRange(task).getOrElse { e ->
+            _state.value = PlotUiState(
+                loading = false,
+                error = e.message ?: context.getString(R.string.error_plot_params_invalid),
+            )
+            return
+        }
+        val mesh = withContext(ioDispatcher) {
+            if (task.kind == PlotKind.PLOT_3D) {
+                PlotGlMesh.buildSurface(expr, range.xMin, range.xMax, range.yMin, range.yMax)
+            } else {
+                PlotGlMesh.buildContour(expr, range.xMin, range.xMax, range.yMin, range.yMax)
+            }
+        }
+        _state.value = PlotUiState(loading = false, glMesh = mesh, glRange = range, range = range)
+    }
+
+    private fun parseRange(task: PlotTask): Result<PlotRange> = runCatching {
+        fun number(raw: String, invalidRes: Int): Double =
+            raw.trim().toDoubleOrNull()
+                ?: throw IllegalArgumentException(context.getString(invalidRes, raw.trim()))
+        fun greaterThan(large: Double, small: Double, orderRes: Int) {
+            require(large > small) { context.getString(orderRes) }
+        }
+        val xMin = number(task.xMin, R.string.error_plot_xmin_invalid)
+        val xMax = number(task.xMax, R.string.error_plot_xmax_invalid)
+        val yMin = number(task.yMin, R.string.error_plot_ymin_invalid)
+        val yMax = number(task.yMax, R.string.error_plot_ymax_invalid)
+        greaterThan(xMax, xMin, R.string.error_plot_xrange_order)
+        greaterThan(yMax, yMin, R.string.error_plot_yrange_order)
+        PlotRange(xMin, xMax, yMin, yMax)
+    }
+
+    private fun expressionError(e: Exception): String =
+        context.getString(R.string.error_plot_expression_invalid, e.message ?: "")
+
+    private fun annotationsFrom(extra: JSONObject?): PlotAnnotations {
+        // 引擎标注是辅助信息：格式异常时降级为空标注，绝不能让整张图失败。
+        val zeros = runCatching {
+            extra?.optJSONArray("zeros")?.let { zeroArr ->
+                buildList {
+                    for (i in 0 until zeroArr.length()) {
+                        zeroArr.getJSONArray(i).optDouble(0).takeIf { it.isFinite() }?.let(::add)
+                    }
+                }
+            } ?: emptyList()
+        }.getOrDefault(emptyList())
+        val extrema = runCatching {
+            extra?.optJSONArray("extrema")?.let { extremaArr ->
+                buildList {
+                    for (i in 0 until extremaArr.length()) {
+                        val row = extremaArr.getJSONArray(i)
+                        val x = row.optDouble(0)
+                        val y = row.optDouble(1)
+                        if (x.isFinite() && y.isFinite()) add(x to y)
+                    }
+                }
+            } ?: emptyList()
+        }.getOrDefault(emptyList())
+        return PlotAnnotations(zeros, extrema)
+    }
+}

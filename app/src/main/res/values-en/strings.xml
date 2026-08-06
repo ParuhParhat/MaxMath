@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MaxMath</string>
+    <string name="home_title">MaxMath</string>
+    <string name="home_subtitle">Higher algebra &amp; plotting powered by Maxima</string>
+
+    <string name="module_matrix">Matrices</string>
+    <string name="module_matrix_desc">Determinant, inverse, transpose, rank, trace</string>
+    <string name="module_system">Equations</string>
+    <string name="module_system_desc">Natural input: x+y=1; 2x-y=3</string>
+    <string name="module_polynomial">Polynomials</string>
+    <string name="module_polynomial_desc">Factor, gcd, roots</string>
+    <string name="module_vector">Vector spaces</string>
+    <string name="module_vector_desc">Inner product, norm, Gram–Schmidt</string>
+    <string name="module_quadratic">Quadratic forms</string>
+    <string name="module_quadratic_desc">Expand, eigenvalues, definiteness</string>
+    <string name="module_calculus">Calculus</string>
+    <string name="module_calculus_desc">Limits, derivatives, integrals</string>
+    <string name="module_plot">Plotting</string>
+    <string name="module_plot_desc">2D / 3D / contour</string>
+
+    <string name="back">Back</string>
+    <string name="compute">Compute</string>
+    <string name="computing">Computing…</string>
+    <string name="cancel">Cancel</string>
+    <string name="result">Result</string>
+    <string name="copy_tex">Copy LaTeX</string>
+    <string name="copy_plain">Copy text</string>
+    <string name="copied">Copied</string>
+    <string name="error_detail">Error details</string>
+    <string name="advanced">Advanced mode (raw Maxima syntax)</string>
+
+    <string name="rows">Rows</string>
+    <string name="cols">Columns</string>
+    <string name="matrix_payload">Matrix (blank cells are 0)</string>
+    <string name="raw_matrix">Raw matrix (e.g. [[1,2],[3,4]])</string>
+    <string name="op_det">Determinant</string>
+    <string name="op_inv">Inverse</string>
+    <string name="op_transpose">Transpose</string>
+    <string name="op_rank">Rank</string>
+    <string name="op_trace">Trace</string>
+    <string name="op_factor">Factor</string>
+    <string name="op_gcd">GCD</string>
+    <string name="op_roots">Roots</string>
+    <string name="op_expand">Expand</string>
+    <string name="op_simplify">Simplify</string>
+    <string name="op_inner">Inner product</string>
+    <string name="op_norm">Norm</string>
+    <string name="op_gramschmidt">Orthogonalize</string>
+    <string name="op_quad_expand">Expand form</string>
+    <string name="op_quad_eigen">Eigenvalues</string>
+    <string name="op_limit">Limit</string>
+    <string name="op_diff">Derivative</string>
+    <string name="op_integrate">Definite integral</string>
+    <string name="op_indefinite_integrate">Indefinite integral</string>
+
+    <string name="expression">Expression</string>
+    <string name="expression_hint">e.g. x^2+2x+1, sin(x), 2x e^{-x}</string>
+    <string name="expr1">First expression</string>
+    <string name="expr2">Second expression</string>
+    <string name="variable">Variable</string>
+    <string name="variables">Variables (comma separated)</string>
+    <string name="order">Order</string>
+    <string name="point">Approach</string>
+    <string name="direction">Direction (optional: plus/minus)</string>
+    <string name="lower">Lower bound</string>
+    <string name="upper">Upper bound</string>
+    <string name="equations">Equations</string>
+    <string name="equations_hint">e.g. x+y=1; 2x-y=3</string>
+    <string name="dims">Dimension</string>
+    <string name="vector_u">Vector u</string>
+    <string name="vector_v">Vector v</string>
+    <string name="vector_count">Vectors</string>
+    <string name="quad_variables">Variables (default x1,x2,…)</string>
+
+    <string name="plot_mode_2d">2D</string>
+    <string name="plot_mode_3d">3D</string>
+    <string name="plot_mode_contour">Contour</string>
+    <string name="functions">Functions (one per line)</string>
+    <string name="functions_hint">e.g. x^2, sin(x)</string>
+    <string name="xmin">x min</string>
+    <string name="xmax">x max</string>
+    <string name="ymin">y min</string>
+    <string name="ymax">y max</string>
+    <string name="azimuth">Azimuth</string>
+    <string name="elevation">Elevation</string>
+    <string name="annotate">Annotate zeros &amp; extrema</string>
+    <string name="regenerate">Regenerate</string>
+    <string name="save_png">Save PNG</string>
+    <string name="saved">Saved</string>
+    <string name="coord_hint">Tap image for coordinates</string>
+
+    <string name="engine_error">Engine not ready: %1$s</string>
+
+    <string name="language">Language</string>
+    <string name="language_system">Follow system</string>
+    <string name="language_zh">Chinese</string>
+    <string name="language_en">English</string>
+
+    <string name="error_input_invalid">Invalid input</string>
+    <string name="error_input_cell_invalid">Cell “%1$s” cannot be parsed: %2$s</string>
+    <string name="error_vector_need_two">Inner product requires at least two vectors</string>
+    <string name="error_plot_expression_invalid">Could not parse plot expression: %1$s</string>
+    <string name="error_plot_failed">Plot failed</string>
+    <string name="error_plot_params_invalid">Invalid plot parameters</string>
+    <string name="error_plot_xmin_invalid">x min is not a valid number: %1$s</string>
+    <string name="error_plot_xmax_invalid">x max is not a valid number: %1$s</string>
+    <string name="error_plot_ymin_invalid">y min is not a valid number: %1$s</string>
+    <string name="error_plot_ymax_invalid">y max is not a valid number: %1$s</string>
+    <string name="error_plot_xrange_order">x max must be greater than x min</string>
+    <string name="error_plot_yrange_order">y max must be greater than y min</string>
+    <string name="error_latex_render_failed">Render failed: %1$s</string>
+    <string name="error_gl_config">Unable to create OpenGL ES 2.0 config</string>
+</resources>

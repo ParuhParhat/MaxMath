@@ -1,0 +1,133 @@
+package com.paruh.maxmath.ui.plot.gl
+
+import android.graphics.Bitmap
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import com.paruh.maxmath.R
+import com.paruh.maxmath.ui.plot.PlotRange
+import javax.microedition.khronos.egl.EGL10
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
+
+/**
+ * 3D/等高线的 GL 视图控制器：负责把网格与手势状态推给渲染器，
+ * 并提供当前帧截图（保存 PNG 用）。所有 GL 调用都经 queueEvent 在 GL 线程执行。
+ */
+class PlotGlController {
+
+    private var view: GLSurfaceView? = null
+    private val renderer = PlotGlRenderer()
+
+    @Volatile
+    private var mesh: GlMesh? = null
+
+    @Volatile
+    private var range: PlotRange? = null
+
+    fun attach(glView: GLSurfaceView) {
+        view = glView
+        glView.setEGLContextClientVersion(2)
+        glView.setEGLConfigChooser(MultisampleConfigChooser(glView.context.getString(R.string.error_gl_config)))
+        glView.setRenderer(renderer)
+        glView.preserveEGLContextOnPause = true
+        glView.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+    }
+
+    fun setMesh(mesh: GlMesh?, range: PlotRange?) {
+        this.mesh = mesh
+        this.range = range
+        refresh()
+    }
+
+    /** 在 GL 线程重放当前网格并请求渲染（视图刚创建/恢复后调用）。 */
+    fun refresh() {
+        val glView = view ?: return
+        val currentMesh = mesh
+        val currentRange = range
+        glView.queueEvent {
+            renderer.uploadMesh(currentMesh, currentRange)
+            glView.requestRender()
+        }
+    }
+
+    fun setState(state: GlViewState) {
+        renderer.state = state
+        requestRender()
+    }
+
+    /** 异步截取当前 GL 帧（回调在 GL 线程）。 */
+    fun capture(onBitmap: (Bitmap) -> Unit) {
+        val glView = view ?: return
+        glView.queueEvent {
+            renderer.requestCapture(onBitmap)
+            glView.requestRender()
+        }
+    }
+
+    private fun requestRender() {
+        view?.requestRender()
+    }
+}
+
+@Composable
+fun PlotGlSurface(controller: PlotGlController, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val view = remember { GLSurfaceView(context).apply { controller.attach(this) } }
+    LaunchedEffect(view) {
+        view.onResume()
+        controller.refresh()
+    }
+    DisposableEffect(view) {
+        onDispose { view.onPause() }
+    }
+    AndroidView(factory = { view }, modifier = modifier)
+}
+
+/** 优先申请 4x MSAA，失败时退回无 MSAA 的普通配置。 */
+private class MultisampleConfigChooser(
+    private val failMessage: String,
+) : GLSurfaceView.EGLConfigChooser {
+
+    companion object {
+        private const val EGL_OPENGL_ES2_BIT = 4
+    }
+
+    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+        val numConfigs = IntArray(1)
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val msaaAttrs = intArrayOf(
+            EGL10.EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+            EGL10.EGL_RED_SIZE, 8,
+            EGL10.EGL_GREEN_SIZE, 8,
+            EGL10.EGL_BLUE_SIZE, 8,
+            EGL10.EGL_ALPHA_SIZE, 8,
+            EGL10.EGL_DEPTH_SIZE, 16,
+            EGL10.EGL_SAMPLE_BUFFERS, 1,
+            EGL10.EGL_SAMPLES, 4,
+            EGL10.EGL_NONE,
+        )
+        if (egl.eglChooseConfig(display, msaaAttrs, configs, 1, numConfigs) && numConfigs[0] >= 1) {
+            return configs[0]!!
+        }
+        val plainAttrs = intArrayOf(
+            EGL10.EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+            EGL10.EGL_RED_SIZE, 8,
+            EGL10.EGL_GREEN_SIZE, 8,
+            EGL10.EGL_BLUE_SIZE, 8,
+            EGL10.EGL_ALPHA_SIZE, 8,
+            EGL10.EGL_DEPTH_SIZE, 16,
+            EGL10.EGL_NONE,
+        )
+        check(egl.eglChooseConfig(display, plainAttrs, configs, 1, numConfigs) && numConfigs[0] >= 1) {
+            failMessage
+        }
+        return configs[0]!!
+    }
+}

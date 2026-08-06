@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MaxMath</string>
+
+    <string name="home_title">MaxMath</string>
+    <string name="home_subtitle">基于 Maxima 的高等代数计算与绘图</string>
+
+    <string name="module_matrix">矩阵</string>
+    <string name="module_matrix_desc">行列式、逆、转置、秩、迹</string>
+    <string name="module_system">方程组</string>
+    <string name="module_system_desc">自然写法：x+y=1; 2x-y=3</string>
+    <string name="module_polynomial">多项式</string>
+    <string name="module_polynomial_desc">因式分解、公因式、求根</string>
+    <string name="module_vector">向量空间</string>
+    <string name="module_vector_desc">内积、范数、施密特正交化</string>
+    <string name="module_quadratic">二次型</string>
+    <string name="module_quadratic_desc">展开、特征值与正定性</string>
+    <string name="module_calculus">微积分</string>
+    <string name="module_calculus_desc">极限、导数、积分</string>
+    <string name="module_plot">函数绘图</string>
+    <string name="module_plot_desc">2D / 3D / 等高线</string>
+
+    <string name="back">返回</string>
+    <string name="compute">计算</string>
+    <string name="computing">计算中…</string>
+    <string name="cancel">取消</string>
+    <string name="result">结果</string>
+    <string name="copy_tex">复制 LaTeX</string>
+    <string name="copy_plain">复制文本</string>
+    <string name="copied">已复制</string>
+    <string name="error_detail">错误详情</string>
+    <string name="advanced">高级模式（直接输入 Maxima 语法）</string>
+
+    <string name="rows">行</string>
+    <string name="cols">列</string>
+    <string name="matrix_payload">矩阵（空白格按 0 处理）</string>
+    <string name="raw_matrix">原始矩阵（如 [[1,2],[3,4]]）</string>
+    <string name="op_det">行列式</string>
+    <string name="op_inv">逆矩阵</string>
+    <string name="op_transpose">转置</string>
+    <string name="op_rank">秩</string>
+    <string name="op_trace">迹</string>
+    <string name="op_factor">因式分解</string>
+    <string name="op_gcd">最大公因式</string>
+    <string name="op_roots">求根</string>
+    <string name="op_expand">展开</string>
+    <string name="op_simplify">化简</string>
+    <string name="op_inner">内积</string>
+    <string name="op_norm">范数</string>
+    <string name="op_gramschmidt">正交化</string>
+    <string name="op_quad_expand">展开二次型</string>
+    <string name="op_quad_eigen">特征值/正定性</string>
+    <string name="op_limit">极限</string>
+    <string name="op_diff">导数</string>
+    <string name="op_integrate">定积分</string>
+    <string name="op_indefinite_integrate">不定积分</string>
+
+    <string name="expression">表达式</string>
+    <string name="expression_hint">例如 x^2+2x+1、sin(x)、2x e^{-x}</string>
+    <string name="expr1">第一个表达式</string>
+    <string name="expr2">第二个表达式</string>
+    <string name="variable">变量</string>
+    <string name="variables">变量（逗号分隔）</string>
+    <string name="order">阶数</string>
+    <string name="point">趋近点</string>
+    <string name="direction">方向（可选：plus/minus）</string>
+    <string name="lower">下限</string>
+    <string name="upper">上限</string>
+    <string name="equations">方程组</string>
+    <string name="equations_hint">例如 x+y=1; 2x-y=3</string>
+    <string name="dims">维数</string>
+    <string name="vector_u">向量 u</string>
+    <string name="vector_v">向量 v</string>
+    <string name="vector_count">向量组</string>
+    <string name="quad_variables">变量（默认 x1,x2,…）</string>
+
+    <string name="plot_mode_2d">2D</string>
+    <string name="plot_mode_3d">3D</string>
+    <string name="plot_mode_contour">等高线</string>
+    <string name="functions">函数（每行一个）</string>
+    <string name="functions_hint">例如 x^2、sin(x)</string>
+    <string name="xmin">x 最小</string>
+    <string name="xmax">x 最大</string>
+    <string name="ymin">y 最小</string>
+    <string name="ymax">y 最大</string>
+    <string name="azimuth">方位角</string>
+    <string name="elevation">仰角</string>
+    <string name="annotate">标注零点与极值</string>
+    <string name="regenerate">重新生成</string>
+    <string name="save_png">保存 PNG</string>
+    <string name="saved">已保存</string>
+    <string name="coord_hint">点击图像查看坐标</string>
+
+    <string name="engine_error">引擎未就绪：%1$s</string>
+
+    <string name="language">语言</string>
+    <string name="language_system">跟随系统</string>
+    <string name="language_zh">中文</string>
+    <string name="language_en">English</string>
+
+    <string name="error_input_invalid">输入无效</string>
+    <string name="error_input_cell_invalid">单元格「%1$s」无法解析：%2$s</string>
+    <string name="error_vector_need_two">内积需要至少两个向量</string>
+    <string name="error_plot_expression_invalid">绘图表达式无法解析：%1$s</string>
+    <string name="error_plot_failed">绘图失败</string>
+    <string name="error_plot_params_invalid">绘图参数无效</string>
+    <string name="error_plot_xmin_invalid">xmin 不是有效数值：%1$s</string>
+    <string name="error_plot_xmax_invalid">xmax 不是有效数值：%1$s</string>
+    <string name="error_plot_ymin_invalid">ymin 不是有效数值：%1$s</string>
+    <string name="error_plot_ymax_invalid">ymax 不是有效数值：%1$s</string>
+    <string name="error_plot_xrange_order">xmax 必须大于 xmin</string>
+    <string name="error_plot_yrange_order">ymax 必须大于 ymin</string>
+    <string name="error_latex_render_failed">渲染失败：%1$s</string>
+    <string name="error_gl_config">无法创建 OpenGL ES 2.0 配置</string>
+</resources>
