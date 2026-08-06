@@ -1,5 +1,7 @@
 # MaxMath（高代计算器）
 
+**中文** | [English](README_EN.md)
+
 [![CI](https://github.com/yueye6811/MaxMath/actions/workflows/ci.yml/badge.svg)](https://github.com/yueye6811/MaxMath/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/原创代码-MIT-blue.svg)](LICENSE)
 
