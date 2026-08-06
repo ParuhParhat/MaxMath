@@ -6,6 +6,7 @@ import android.content.res.AssetManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyString
@@ -32,6 +33,13 @@ class EngineInstallerTest {
     @Test
     fun freshInstallExtractsEngineAssetsAndLocatesMaxima() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val packagedEnginePresent = runCatching {
+            !ctx.assets.list("engine").isNullOrEmpty()
+        }.getOrDefault(false)
+        assumeTrue(
+            "源码检出未包含本地生成的 Maxima/ECL 运行时，跳过打包资产集成测试",
+            packagedEnginePresent,
+        )
         val result = EngineInstaller.install(ctx)
 
         assertTrue(
