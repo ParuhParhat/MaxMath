@@ -34,8 +34,13 @@ parser 模块提供纯 Kotlin 的词法分析、递归下降解析和 AST。自�
 
 - 轻量操作在 UI 进程执行：化简、展开、代值、单变量求导，以及部分不超过四阶的
   矩阵操作。
-- 重量操作通过 Android Messenger 转发到 :engine 独立进程。每个请求启动单独的
-  Maxima 批处理子进程；取消或超时会终止子进程。
+- 重量操作通过 Android Messenger 转发到 :engine 独立进程。该进程维护一个常驻的
+  Maxima 子进程：完成信号是 init.lisp 中 `maxmath_done()` 打印并 `finish-output`
+  刷新的哨兵，请求之间用 `kill(all)` 复位用户绑定，从而免去每个请求重新载入
+  ECL 映像的开销。取消或超时会终止该子进程，下一次请求重新拉起——只有哨兵
+  完整到达的子进程才会被复用，避免 Maxima 停在交互提问上时污染后续请求。
+- :engine 进程在最后一次请求后保留 60 秒空闲期再退出，否则每次请求都要重付
+  进程创建与 Python/Matplotlib 启动的代价。
 - 2D 绘图使用同一 AST 生成 NumPy 表达式，由 Maxima 探测零点/极值，再由
   Chaquopy 内嵌的 Matplotlib Agg 后端输出 PNG。
 - 3D 曲面和等高线不经过 Maxima/Matplotlib：应用在本地求值 AST、构建网格并使用

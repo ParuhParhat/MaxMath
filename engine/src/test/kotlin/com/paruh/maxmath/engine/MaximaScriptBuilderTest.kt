@@ -96,11 +96,26 @@ class MaximaScriptBuilderTest {
     }
 
     @Test
-    fun `zero probe parses natural expression`() {
-        val script = MaximaScriptBuilder.buildZeroProbe("2x-1", "x", "/tmp/z.txt")
+    fun `annotation probe parses natural expression and emits both markers`() {
+        val script = MaximaScriptBuilder.buildAnnotationProbe("2x-1", "x", "/tmp/z.txt")
         assertTrue(script.contains("solve("))
         assertTrue(script.contains("(2*x)"))
+        // 零点走 MAXMATH_RESULT，极值走 MAXMATH_TEX，一次往返取回两组标注。
         assertTrue(script.contains("MAXMATH_RESULT"))
+        assertTrue(script.contains("MAXMATH_TEX"))
+        assertTrue(script.contains("diff("))
+    }
+
+    /**
+     * 回归：solve 解不出闭式时（如 x-cos(x)），单侧失败不能连累另一侧——
+     * 合并成一份脚本后，两组探测各自套一层 errcatch。
+     */
+    @Test
+    fun `annotation probe isolates each solve with errcatch`() {
+        val script = MaximaScriptBuilder.buildAnnotationProbe("x-cos(x)", "x", "/tmp/z.txt")
+        assertTrue(script.contains("zs: errcatch("))
+        assertTrue(script.contains("crits: errcatch("))
+        assertTrue(script.contains("pts: errcatch("))
     }
 
     @Test

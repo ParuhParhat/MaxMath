@@ -79,22 +79,21 @@ internal object PlotRenderer {
         val outDir = File(dir, "out").apply { mkdirs() }
         val zeros = mutableListOf<Double>()
         val extrema = mutableListOf<Pair<Double, Double>>()
+        // 每个函数一次引擎往返：零点与极值原先是两份脚本，而两者都要先解
+        // 一次 solve，合并后默认的双函数图从 4 次往返降到 2 次。
         functions.forEach { f ->
-            val zeroFile = File(outDir, "zero_${System.nanoTime()}.txt")
-            val zeroOutcome = ScriptRunner.runScript(
-                MaximaScriptBuilder.buildZeroProbe(f, variable, zeroFile.absolutePath),
-                zeroFile,
+            val probeFile = File(outDir, "probe_${System.nanoTime()}.txt")
+            val outcome = ScriptRunner.runScript(
+                MaximaScriptBuilder.buildAnnotationProbe(f, variable, probeFile.absolutePath),
+                probeFile,
             )
-            zeroOutcome.plain?.let { zeros += parseNumberList(it) }
-
-            val extremaFile = File(outDir, "extrema_${System.nanoTime()}.txt")
-            val extremaOutcome = ScriptRunner.runScript(
-                MaximaScriptBuilder.buildExtremaProbe(f, variable, extremaFile.absolutePath),
-                extremaFile,
-            )
-            extremaOutcome.plain?.let { line ->
+            outcome.plain?.let { zeros += parseNumberList(it) }
+            outcome.tex?.let { line ->
                 val nums = parseNumberList(line)
-                nums.chunked(2).forEach { (x, y) -> extrema += x to y }
+                // 成对取用：奇数个数字说明输出被截断，丢掉尾巴而不是错位。
+                for (i in 0 until nums.size - 1 step 2) {
+                    extrema += nums[i] to nums[i + 1]
+                }
             }
         }
         PlotAnnotations(zeros.distinct(), extrema)

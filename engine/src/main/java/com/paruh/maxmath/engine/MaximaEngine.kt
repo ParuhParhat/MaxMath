@@ -3,6 +3,9 @@ package com.paruh.maxmath.engine
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Maxima 引擎门面：暴露 init/run/cancel/stop 四个入口。
@@ -14,10 +17,30 @@ import java.io.File
 object MaximaEngine {
 
     private const val EVAL_TIMEOUT_MS = 120_000L
-    internal const val TIMEOUT_MARKER = "[engine] 计算超时"
+
+    /**
+     * 常驻 Maxima 的空闲上限。轻量操作在 UI 进程内执行，没有 EngineService
+     * 的空闲计时器兜底，若不在这一层回收，一个几十 MB 的原生子进程会跟着
+     * UI 进程一直挂到应用退出。
+     */
+    private const val IDLE_STOP_MS = 60_000L
 
     private val loadLock = Any()
     private val runLock = Any()
+
+    private val idleReaper = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "maxima-idle").apply { isDaemon = true }
+    }
+
+    @Volatile
+    private var idleTask: ScheduledFuture<*>? = null
+
+    @Volatile
+    private var lastActivity = 0L
+
+    /** 是否有 nativeRun 正在进行；cancel 只在这种情况下才需要动子进程。 */
+    @Volatile
+    private var running = false
 
     private const val LOG_TAG = "MaximaEngine"
 
@@ -31,51 +54,65 @@ object MaximaEngine {
     private var engineDir: File? = null
 
     @Volatile
-    private var maximaPath: String? = null
-
-    @Volatile
-    private var initLispPath: String? = null
-
-    @Volatile
-    private var libDir: String? = null
-
-    @Volatile
-    private var eclDataDir: String? = null
-
-    @Volatile
     private var appContext: Context? = null
 
-    private external fun nativeRun(
+    /** 保存启动参数；原生层按需惰性拉起常驻子进程。 */
+    private external fun nativeStart(
         maximaPath: String,
         workDir: String,
         initLisp: String,
-        scriptPath: String,
         libDir: String,
         eclDataDir: String,
-        timeoutMs: Long,
-    ): String
+    )
+    private external fun nativeRun(scriptPath: String, timeoutMs: Long): String
     private external fun nativeStop(): Boolean
     private external fun nativeCancel(): Boolean
 
     /**
-     * 供 ScriptRunner 执行脚本：每个请求独立启动一次 maxima -batch，
-     * 以进程退出作为完成信号，不依赖 stdout 哨兵。
+     * 供 ScriptRunner 执行脚本。原生层维护一个常驻的 maxima REPL：完成信号
+     * 是 init.lisp 里 maxmath_done() 打出并 finish-output 刷新的哨兵，而不再是
+     * 进程退出，因此不用每个请求重新载入 12MB 的 ECL 映像并重启 Maxima。
+     * 每个请求前原生层会先 kill(all) 清掉上一次的用户绑定。
+     *
+     * 只有哨兵完整到达时子进程才会被复用；超时、取消或异常退出都会杀掉进程，
+     * 下一次请求重新拉起。
      */
     internal fun eval(script: String): String = synchronized(runLock) {
         val dir = engineDir ?: return@synchronized "[engine] 引擎尚未初始化"
-        val binary = maximaPath ?: return@synchronized "[engine] 引擎尚未初始化"
-        val initLisp = initLispPath ?: return@synchronized "[engine] 引擎尚未初始化"
-        val lib = libDir ?: return@synchronized "[engine] 引擎尚未初始化"
-        val eclDir = eclDataDir ?: return@synchronized "[engine] 引擎尚未初始化"
         val scriptFile = File(dir, "tmp/script_${System.nanoTime()}.mac")
         scriptFile.parentFile?.mkdirs()
         scriptFile.writeText(script)
-        val result = nativeRun(binary, dir.absolutePath, initLisp, scriptFile.absolutePath, lib, eclDir, EVAL_TIMEOUT_MS)
-        scriptFile.delete()
-        if (result.startsWith(TIMEOUT_MARKER)) {
-            // 超时后原生层已杀死子进程；init 状态本身仍有效，下次直接重跑。
+        running = true
+        val result = try {
+            nativeRun(scriptFile.absolutePath, EVAL_TIMEOUT_MS)
+        } finally {
+            running = false
+            scriptFile.delete()
+            scheduleIdleStop()
         }
         result
+    }
+
+    /**
+     * 空闲一段时间后放掉常驻子进程。回收动作同样要拿 runLock，因此绝不会
+     * 打断进行中的计算：真轮到它时若 [lastActivity] 已被新的请求刷新，
+     * 说明期间又算过，直接跳过。
+     */
+    private fun scheduleIdleStop() {
+        val stamp = System.nanoTime()
+        lastActivity = stamp
+        idleTask?.cancel(false)
+        idleTask = idleReaper.schedule(
+            {
+                synchronized(runLock) {
+                    if (lastActivity == stamp && installed) {
+                        nativeStop()
+                    }
+                }
+            },
+            IDLE_STOP_MS,
+            TimeUnit.MILLISECONDS,
+        )
     }
 
     /**
@@ -99,11 +136,14 @@ object MaximaEngine {
             }
             is EngineInstaller.InstallResult.Success -> {
                 engineDir = File(install.workDir)
-                maximaPath = install.maximaPath
-                initLispPath = install.initLispPath
-                libDir = install.libDir
-                eclDataDir = install.eclDataDir
                 appContext = context.applicationContext
+                nativeStart(
+                    install.maximaPath,
+                    install.workDir,
+                    install.initLispPath,
+                    install.libDir,
+                    install.eclDataDir,
+                )
                 Log.i(
                     LOG_TAG,
                     "engine ready: binary=${install.maximaPath} libDir=${install.libDir} " +
@@ -130,9 +170,16 @@ object MaximaEngine {
         }
     }
 
+    /**
+     * 中止进行中的计算。
+     *
+     * 必须判断 [running]：CalcViewModel/PlotViewModel 在每次发起计算前都会
+     * 无条件调一次 cancel，若不加判断，空闲的常驻子进程会在每次计算前被杀掉，
+     * 常驻也就名存实亡。
+     */
     fun cancel() {
         // 不持有 runLock：nativeRun 可能在等待子进程，取消必须立即可达。
-        if (installed) {
+        if (installed && running) {
             nativeCancel()
         }
     }
