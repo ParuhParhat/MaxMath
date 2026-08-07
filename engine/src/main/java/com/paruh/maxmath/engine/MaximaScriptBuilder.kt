@@ -27,34 +27,30 @@ object MaximaScriptBuilder {
         """.trimMargin()
     }
 
-    /** 零点探测脚本：输出带 MAXMATH_RESULT 标记的数值列表。 */
-    fun buildZeroProbe(expression: String, variable: String, outFile: String): String = probeScript(
-        outFile = outFile,
-        resultVar = "zs",
-        body = """
-            |    zs: map(rhs, solve((${expr(expression)})=0,$variable)),
-            |    zs: sublist(zs, lambda([z], is(imagpart(float(z))=0))),
-        """.trimMargin(),
-    )
-
-    /** 极值点探测脚本：输出 [[x1,y1],[x2,y2],...] 形式的数值列表。 */
-    fun buildExtremaProbe(expression: String, variable: String, outFile: String): String = probeScript(
-        outFile = outFile,
-        resultVar = "pts",
-        body = """
-            |    crits: map(rhs, solve(diff((${expr(expression)}),$variable)=0,$variable)),
-            |    crits: sublist(crits, lambda([z], is(imagpart(float(z))=0))),
-            |    pts: map(lambda([z], [float(realpart(z)), float(ev((${expr(expression)}),$variable=z))]), crits),
-        """.trimMargin(),
-    )
-
-    private fun probeScript(outFile: String, resultVar: String, body: String): String = """
-        |with_stdout("${escapeForMaximaString(outFile)}",
-        |  errcatch(block([$resultVar],
-        |$body
-        |    print("MAXMATH_RESULT"),
-        |    print(string($resultVar)))))$
-    """.trimMargin()
+    /**
+     * 零点 + 极值联合探测：两者都要先解一次 solve，且共用同一个表达式，
+     * 拆成两份脚本就是两次引擎往返。零点写在 MAXMATH_RESULT 之后，
+     * 极值点写在 MAXMATH_TEX 之后，复用 ScriptRunner 已有的双标记解析。
+     */
+    fun buildAnnotationProbe(expression: String, variable: String, outFile: String): String {
+        val e = expr(expression)
+        return """
+            |with_stdout("${escapeForMaximaString(outFile)}",
+            |  errcatch(block([zs,crits,pts],
+            |    zs: errcatch(sublist(map(rhs, solve(($e)=0,$variable)),
+            |                         lambda([z], is(imagpart(float(z))=0)))),
+            |    zs: if zs = [] then [] else first(zs),
+            |    crits: errcatch(sublist(map(rhs, solve(diff(($e),$variable)=0,$variable)),
+            |                            lambda([z], is(imagpart(float(z))=0)))),
+            |    crits: if crits = [] then [] else first(crits),
+            |    pts: errcatch(map(lambda([z], [float(realpart(z)), float(ev(($e),$variable=z))]), crits)),
+            |    pts: if pts = [] then [] else first(pts),
+            |    print("MAXMATH_RESULT"),
+            |    print(string(zs)),
+            |    print("MAXMATH_TEX"),
+            |    print(string(pts)))))$
+        """.trimMargin()
+    }
 
     private fun commandFor(task: MathTask): String = when (task) {
         is SimplifyTask -> "ratsimp((${expr(task.expression, task.raw)}))"

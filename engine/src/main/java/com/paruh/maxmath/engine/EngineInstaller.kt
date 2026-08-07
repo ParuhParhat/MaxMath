@@ -18,7 +18,7 @@ object EngineInstaller {
             val maximaPath: String,
             val workDir: String,
             val initLispPath: String,
-            /** libecl.so 所在目录（优先 nativeLibraryDir，回退 assets 解压目录）。 */
+            /** libecl.so 所在目录，恒为 nativeLibraryDir。 */
             val libDir: String,
             /** ECL 运行文件目录（.fas/encodings），传给子进程设置 ECLDIR。 */
             val eclDataDir: String,
@@ -29,52 +29,41 @@ object EngineInstaller {
 
     fun install(context: Context): InstallResult {
         val dir = File(context.filesDir, "engine").apply { mkdirs() }
-        val hasEngine = File(dir, "share/maxima").isDirectory || File(dir, MAXIMA_DATA_DIR).isDirectory
+        val hasEngine = File(dir, "share/maxima").isDirectory
         val marker = File(dir, ENGINE_MARKER)
         val currentVersion = if (marker.exists()) marker.readText() else ""
         if (!hasEngine || currentVersion != ENGINE_VERSION || !File(dir, INIT_TEMPLATE).exists()) {
+            // 整目录重建而不是覆盖解压：解压只会新增/改写文件，旧版本里
+            // 已不再打包的内容（MoA 的 maxima.pie/additions、与 jniLibs 重复
+            // 的 binary-ecl 与 libecl.so）会永久留在 filesDir 里白占空间。
+            dir.deleteRecursively()
+            dir.mkdirs()
             extractAssets(context, dir)
-            // 升级自旧版 MoA 引擎时清理 32 位二进制与旧 share 树，避免回退选择。
-            File(dir, "maxima.pie").delete()
-            File(dir, "maxima.x86.pie").delete()
-            File(dir, MAXIMA_DATA_DIR).deleteRecursively()
             marker.writeText(ENGINE_VERSION)
         }
         File(dir, "tmp").mkdirs()
         File(dir, "user").mkdirs()
 
-        val abi = Build.SUPPORTED_ABIS.firstOrNull { it in SUPPORTED_ABIS }
+        Build.SUPPORTED_ABIS.firstOrNull { it in SUPPORTED_ABIS }
             ?: return InstallResult.Failure("不支持的 ABI：${Build.SUPPORTED_ABIS.joinToString()}")
-        val isArm = abi.startsWith("arm")
-        // Android 10+ 禁止 execve filesDir 下的文件（W^X 策略），因此
-        // 可执行文件必须放在 APK 的 nativeLibraryDir（jniLibs，安装时解压，
-        // 带可执行 SELinux 标签）。assets 里的旧布局仅作回退。
+        // Android 10+ 禁止 execve filesDir 下的文件（W^X 策略），因此可执行
+        // 文件只能来自 APK 的 nativeLibraryDir（jniLibs，安装时解压，带可执行
+        // SELinux 标签）。assets 里再放一份既执行不了，又要多占一倍空间，
+        // 所以这里不再保留 assets 回退路径——找不到就是打包错误。
         val nativeLibDir = context.applicationInfo.nativeLibraryDir
             ?.takeIf { it.isNotBlank() }
             ?.let { File(it) }
-            ?: File(dir, "lib")
-        val nativeMaxima = File(nativeLibDir, "libmaxima.so").takeIf { it.exists() }
+            ?: return InstallResult.Failure("nativeLibraryDir 不可用，引擎二进制无处可执行")
+        val maxima = File(nativeLibDir, "libmaxima.so").takeIf { it.exists() }
             ?: File(nativeLibDir, "maxima").takeIf { it.exists() }
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            nativeMaxima != null &&
-            !nativeMaxima.canExecute()
-        ) {
-            return InstallResult.Failure("引擎二进制无执行权限：${nativeMaxima.absolutePath}")
-        }
-        val maxima = nativeMaxima
-            ?: findMaximaBinary(dir)
-            ?: findMoABinary(dir, isArm)
-            ?: File(dir, "bin/maxima")
-        if (!maxima.exists()) {
-            return InstallResult.Failure("Maxima 引擎二进制未打包（${maxima.absolutePath}）")
+            ?: return InstallResult.Failure(
+                "Maxima 引擎二进制未打包（${File(nativeLibDir, "libmaxima.so").absolutePath}）",
+            )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !maxima.canExecute()) {
+            return InstallResult.Failure("引擎二进制无执行权限：${maxima.absolutePath}")
         }
         maxima.setExecutable(true, false)
-        val libDir = if (File(nativeLibDir, "libecl.so").exists()) {
-            nativeLibDir.absolutePath
-        } else {
-            File(dir, "lib").absolutePath
-        }
+        val libDir = nativeLibDir.absolutePath
         if (!File(libDir, "libecl.so").exists()) {
             return InstallResult.Failure("libecl.so 未找到（$libDir）")
         }
@@ -103,13 +92,8 @@ object EngineInstaller {
 
     internal fun writeInitLisp(dir: File): File {
         val template = File(dir, INIT_TEMPLATE)
-        // 标准 prefix 布局：share/maxima/<ver> 位于引擎根目录下；
-        // 旧 MoA 布局则指向版本目录。
-        val maximaDir = if (File(dir, "share/maxima").isDirectory) {
-            dir.absolutePath
-        } else {
-            File(dir, MAXIMA_DATA_DIR).absolutePath
-        }
+        // 标准 autoconf prefix 布局：share/maxima/<ver> 就在引擎根目录下。
+        val maximaDir = dir.absolutePath
         val content = if (template.exists()) {
             template.readText()
                 .replace("__MAXIMA_DIR__", maximaDir)
@@ -161,29 +145,15 @@ object EngineInstaller {
 
     private fun copyAssetFile(context: Context, path: String, target: File) {
         target.parentFile?.mkdirs()
+        // 流式拷贝：readBytes() 会把整个文件读进内存，share 树里有若干 MB
+        // 级条目，逐个全量装载会在首次安装时造成明显的内存尖峰。
         context.assets.open(path).use { input ->
-            target.writeBytes(input.readBytes())
+            target.outputStream().use { output -> input.copyTo(output) }
         }
     }
 
-    private fun findMaximaBinary(dir: File): File? {
-        val images = File(dir, "lib/maxima")
-        if (!images.isDirectory) return null
-        images.listFiles()?.forEach { versionDir ->
-            val candidate = File(versionDir, "binary-ecl/maxima")
-            if (candidate.exists()) return candidate
-        }
-        return null
-    }
-
-    private fun findMoABinary(dir: File, isArm: Boolean): File? {
-        val name = if (isArm) "maxima.pie" else "maxima.x86.pie"
-        return File(dir, name).takeIf { it.exists() }
-    }
-
-    private const val MAXIMA_DATA_DIR = "maxima-5.41.0"
     private const val ENGINE_MARKER = "engine_version"
-    private const val ENGINE_VERSION = "maxima-5.49.0-arm64-jnilib-autoconf-matplotlib-assetfix"
+    private const val ENGINE_VERSION = "maxima-5.49.0-arm64-jnilib-autoconf-matplotlib-slim"
     private const val INIT_TEMPLATE = "init.lisp.template"
     private val SUPPORTED_ABIS = setOf("arm64-v8a", "armeabi-v7a", "armeabi", "x86_64", "x86")
 }

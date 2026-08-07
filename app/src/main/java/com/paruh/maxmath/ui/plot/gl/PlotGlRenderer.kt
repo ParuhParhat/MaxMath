@@ -59,6 +59,10 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
     private val lightUniform = intArrayOf(0)
     private val shadedUniform = intArrayOf(0)
     private val colorUniform = intArrayOf(0)
+    // axesProgram 的位置同样在链接后缓存：原先每帧都对它做一次
+    // glGetUniformLocation/glGetAttribLocation，那是同步的驱动查询。
+    private val axesMvpUniform = intArrayOf(0)
+    private val axesPosAttr = intArrayOf(0)
 
     override fun onSurfaceCreated(
         unused: javax.microedition.khronos.opengles.GL10?,
@@ -81,6 +85,8 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
         }
         if (axesProgram != 0) {
             colorUniform[0] = GLES20.glGetUniformLocation(axesProgram, "uColor")
+            axesMvpUniform[0] = GLES20.glGetUniformLocation(axesProgram, "uMvp")
+            axesPosAttr[0] = GLES20.glGetAttribLocation(axesProgram, "aPos")
         }
         axisXBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, AXIS_X)
         axisYBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, AXIS_Y)
@@ -176,11 +182,10 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
             val rot = Mat4.identity().multiply(rotY).multiply(rotX)
             Mat4.normalMatrix(rot, ex / 2f, ey / 2f, ez / 2f)
         } else {
-            floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+            IDENTITY_MAT3
         }
         GLES20.glUniformMatrix3fv(normalUniform[0], 1, false, normalMat, 0)
-        val light = normalize(floatArrayOf(0.4f, 0.7f, 0.8f))
-        GLES20.glUniform3fv(lightUniform[0], 1, light, 0)
+        GLES20.glUniform3fv(lightUniform[0], 1, LIGHT_DIR, 0)
         GLES20.glUniform1i(shadedUniform[0], if (kind == GlPlotKind.SURFACE) 1 else 0)
 
         GLES20.glEnableVertexAttribArray(positionAttr[0])
@@ -228,8 +233,8 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
             )
         }
         GLES20.glUseProgram(axesProgram)
-        val mvpLoc = GLES20.glGetUniformLocation(axesProgram, "uMvp")
-        val posLoc = GLES20.glGetAttribLocation(axesProgram, "aPos")
+        val mvpLoc = axesMvpUniform[0]
+        val posLoc = axesPosAttr[0]
         GLES20.glEnableVertexAttribArray(posLoc)
 
         if (kind == GlPlotKind.SURFACE) {
@@ -242,9 +247,9 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
                 mvpLoc, 1, false,
                 Mat4.identity().set(proj).multiply(view).multiply(model).m, 0,
             )
-            drawLines(posLoc, colorUniform[0], axisXBuf, 2, floatArrayOf(0.75f, 0.25f, 0.25f, 1f))
-            drawLines(posLoc, colorUniform[0], axisYBuf, 2, floatArrayOf(0.25f, 0.65f, 0.25f, 1f))
-            drawLines(posLoc, colorUniform[0], axisZBuf, 2, floatArrayOf(0.25f, 0.35f, 0.85f, 1f))
+            drawLines(posLoc, colorUniform[0], axisXBuf, 2, AXIS_X_COLOR)
+            drawLines(posLoc, colorUniform[0], axisYBuf, 2, AXIS_Y_COLOR)
+            drawLines(posLoc, colorUniform[0], axisZBuf, 2, AXIS_Z_COLOR)
         } else {
             val currentRange = range ?: return
             // 热力图与等值线/边框都在 z=0：开启深度测试时后画的线会被
@@ -256,14 +261,14 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
                 mvpLoc, 1, false,
                 Mat4.identity().set(proj).multiply(view).multiply(contourFrameModel(state)).m, 0,
             )
-            drawLines(posLoc, colorUniform[0], frameBuf, 8, floatArrayOf(0.35f, 0.35f, 0.35f, 1f))
+            drawLines(posLoc, colorUniform[0], frameBuf, 8, FRAME_COLOR)
             if (contourBuf != 0 && contourSize > 0) {
                 GLES20.glUniformMatrix4fv(
                     mvpLoc, 1, false,
                     Mat4.identity().set(proj).multiply(view)
                         .multiply(contourLineModel(state, currentRange)).m, 0,
                 )
-                drawLines(posLoc, colorUniform[0], contourBuf, contourSize, floatArrayOf(0.12f, 0.12f, 0.12f, 1f))
+                drawLines(posLoc, colorUniform[0], contourBuf, contourSize, CONTOUR_COLOR)
             }
             GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         }
@@ -373,12 +378,26 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
         return shader
     }
 
-    private fun normalize(v: FloatArray): FloatArray {
-        val len = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
-        return if (len == 0f) floatArrayOf(0f, 0f, 1f) else floatArrayOf(v[0] / len, v[1] / len, v[2] / len)
-    }
-
     companion object {
+
+        /** 光照方向与各种线条颜色都是常量，不必每帧重新构造数组。 */
+        private val LIGHT_DIR = normalize(floatArrayOf(0.4f, 0.7f, 0.8f))
+        private val IDENTITY_MAT3 = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+        private val AXIS_X_COLOR = floatArrayOf(0.75f, 0.25f, 0.25f, 1f)
+        private val AXIS_Y_COLOR = floatArrayOf(0.25f, 0.65f, 0.25f, 1f)
+        private val AXIS_Z_COLOR = floatArrayOf(0.25f, 0.35f, 0.85f, 1f)
+        private val FRAME_COLOR = floatArrayOf(0.35f, 0.35f, 0.35f, 1f)
+        private val CONTOUR_COLOR = floatArrayOf(0.12f, 0.12f, 0.12f, 1f)
+
+        private fun normalize(v: FloatArray): FloatArray {
+            val len = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+            return if (len == 0f) {
+                floatArrayOf(0f, 0f, 1f)
+            } else {
+                floatArrayOf(v[0] / len, v[1] / len, v[2] / len)
+            }
+        }
+
         /**
          * 曲面网格归一化：数据坐标 → [-1,1]^3，中心平移到原点。
          * 必须先平移再缩放（S*T），否则中心不会落在原点。

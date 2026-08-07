@@ -50,3 +50,24 @@ jobs:
             :parser:test \
             :engine:testDebugUnitTest \
             :app:testDebugUnitTest
+
+      # 单测只编译测试源集，Compose 界面与 GL 代码的编译错误不会被发现。
+      # 引擎运行时资产不入库，这里产出的 APK 不具代表性，只作编译检查。
+      - name: Compile app sources
+        shell: bash
+        run: ./gradlew --no-daemon -Pmaxmath.buildNative=false :app:assembleDebug
+
+      # 暂不阻断：lint 从未在本仓库跑过，先让历史问题可见，基线清理干净后
+      # 去掉 continue-on-error 变成硬门禁。
+      - name: Android Lint
+        continue-on-error: true
+        shell: bash
+        run: ./gradlew --no-daemon -Pmaxmath.buildNative=false :app:lintDebug
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
