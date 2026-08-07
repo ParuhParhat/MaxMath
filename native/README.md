@@ -81,6 +81,13 @@ Android 10 及更高版本禁止从应用私有数据目录执行文件。Maxima
 libmaxima.so 名称放入 jniLibs，使安装器将它解压到带可执行权限的 nativeLibraryDir。
 其余 share 数据和 ECL 模块仍作为 assets 解压到应用私有目录。
 
+可执行文件只放 jniLibs 一份。assets 里不再保留 `lib/maxima/<ver>/binary-ecl/maxima`
+与 `lib/libecl.so`：它们与 jniLibs 逐字节相同（合计约 16MB），既进 APK 又解压到
+filesDir，而 Android 10+ 根本不允许从那里执行。打包脚本同时会删掉 share 树里的
+文档（PDF/texi/info/html/dem/usg/tex）和 ECL 的链接期静态库（`*.a`、help.doc、
+TAGS、ecl_min）。打包前脚本会先 `rm -rf` 整个 assets/engine，否则历史遗留文件
+会一直留在工作区并被打进 APK。
+
 ## 验证
 
 至少检查以下内容：
@@ -90,6 +97,9 @@ test -f ../app/src/main/jniLibs/arm64-v8a/libmaxima.so
 test -f ../app/src/main/jniLibs/arm64-v8a/libecl.so
 test -d ../app/src/main/assets/engine/share/maxima/5.49.0/share
 test -f ../app/src/main/assets/engine/lib/ecl-26.3.27/sb-bsd-sockets.fas
+# 重复文件不应回归（各约 12MB / 4MB）
+test ! -e ../app/src/main/assets/engine/lib/maxima/5.49.0/binary-ecl
+test ! -e ../app/src/main/assets/engine/lib/libecl.so
 ~~~
 
 随后在 arm64-v8a 设备上安装 Debug APK，分别验证轻量计算、方程组、积分、2D 绘图
