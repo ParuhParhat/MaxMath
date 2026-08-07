@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,6 +77,8 @@ import com.paruh.maxmath.ui.plot.gl.GlPlotKind
 import com.paruh.maxmath.ui.plot.gl.GlViewState
 import com.paruh.maxmath.ui.plot.gl.PlotGlController
 import com.paruh.maxmath.ui.plot.gl.PlotGlSurface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -274,9 +277,18 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
             onCopyPlain = {},
         )
 
-        val bitmap = remember(imagePath) {
-            imagePath?.let { BitmapFactory.decodeFile(it) }
+        // 解码放到 IO 线程：原先在 remember 里直接 decodeFile，等于在组合
+        // 线程上做一次文件读取加解码。Matplotlib 输出是 720x480，不做降采样，
+        // 否则双指放大（最高 8 倍）会糊。
+        val bitmapState = produceState<Bitmap?>(initialValue = null, key1 = imagePath) {
+            val path = imagePath
+            value = if (path == null) {
+                null
+            } else {
+                withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
+            }
         }
+        val bitmap = bitmapState.value
         Box(
             modifier = Modifier
                 .fillMaxWidth()

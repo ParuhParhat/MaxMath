@@ -10,6 +10,9 @@ import kotlin.math.sqrt
  * - [PlotGlMesh.buildSurface]：3D 曲面，带逐顶点法线用于光照。
  * - [PlotGlMesh.buildContour]：等高线热力图（顶视图），z 编码为颜色，
  *   另生成等值线段 [GlMesh.contourLines]。
+ *
+ * 默认 120×120 网格有 14161 个单元，内层循环里任何一次装箱都会被放大成
+ * 十万级分配，因此索引、等值线与配色全部写进预分配数组。
  */
 data class GlMesh(
     val positions: FloatArray,
@@ -49,28 +52,27 @@ object PlotGlMesh {
                 positions[idx * 3 + 1] = ys[j].toFloat()
                 positions[idx * 3 + 2] = zs[idx]
                 val t = if (zs[idx].isFinite()) (zs[idx] - zMin) / zSpan else 0f
-                val rgb = viridis(t)
-                colors[idx * 4] = rgb[0]
-                colors[idx * 4 + 1] = rgb[1]
-                colors[idx * 4 + 2] = rgb[2]
+                viridisInto(t, colors, idx * 4)
                 colors[idx * 4 + 3] = 1f
             }
         }
 
-        val indexList = mutableListOf<Int>()
+        val indices = IntArray((n - 1) * (n - 1) * 6)
+        var written = 0
         for (i in 0 until n - 1) {
             for (j in 0 until n - 1) {
                 val a = i * n + j
                 val b = a + 1
                 val c = a + n + 1
                 val d = a + n
-                if (listOf(a, b, c, d).all { zs[it].isFinite() }) {
-                    indexList += a
-                    indexList += b
-                    indexList += c
-                    indexList += a
-                    indexList += c
-                    indexList += d
+                if (allFinite(zs, a, b, c, d)) {
+                    indices[written] = a
+                    indices[written + 1] = b
+                    indices[written + 2] = c
+                    indices[written + 3] = a
+                    indices[written + 4] = c
+                    indices[written + 5] = d
+                    written += 6
                     accumulateNormal(positions, normals, a, b, c, d)
                 }
             }
@@ -94,7 +96,7 @@ object PlotGlMesh {
             positions = positions,
             normals = normals,
             colors = colors,
-            indices = indexList.toIntArray(),
+            indices = if (written == indices.size) indices else indices.copyOf(written),
             contourLines = FloatArray(0),
             zMin = zMin,
             zMax = zMax,
@@ -127,28 +129,27 @@ object PlotGlMesh {
                 positions[idx * 3 + 2] = 0f
                 normals[idx * 3 + 2] = 1f
                 val t = if (zs[idx].isFinite()) (zs[idx] - zMin) / zSpan else 0f
-                val rgb = viridis(t)
-                colors[idx * 4] = rgb[0]
-                colors[idx * 4 + 1] = rgb[1]
-                colors[idx * 4 + 2] = rgb[2]
+                viridisInto(t, colors, idx * 4)
                 colors[idx * 4 + 3] = if (zs[idx].isFinite()) 1f else 0f
             }
         }
 
-        val indexList = mutableListOf<Int>()
+        val indices = IntArray((n - 1) * (n - 1) * 6)
+        var written = 0
         for (i in 0 until n - 1) {
             for (j in 0 until n - 1) {
                 val a = i * n + j
                 val b = a + 1
                 val c = a + n + 1
                 val d = a + n
-                if (listOf(a, b, c, d).all { zs[it].isFinite() }) {
-                    indexList += a
-                    indexList += b
-                    indexList += c
-                    indexList += a
-                    indexList += c
-                    indexList += d
+                if (allFinite(zs, a, b, c, d)) {
+                    indices[written] = a
+                    indices[written + 1] = b
+                    indices[written + 2] = c
+                    indices[written + 3] = a
+                    indices[written + 4] = c
+                    indices[written + 5] = d
+                    written += 6
                 }
             }
         }
@@ -157,12 +158,15 @@ object PlotGlMesh {
             positions = positions,
             normals = normals,
             colors = colors,
-            indices = indexList.toIntArray(),
+            indices = if (written == indices.size) indices else indices.copyOf(written),
             contourLines = buildContourLines(xs, ys, zs, n, zMin, zMax, levels),
             zMin = zMin,
             zMax = zMax,
         )
     }
+
+    private fun allFinite(zs: FloatArray, a: Int, b: Int, c: Int, d: Int): Boolean =
+        zs[a].isFinite() && zs[b].isFinite() && zs[c].isFinite() && zs[d].isFinite()
 
     private fun evaluateGrid(
         expr: Expr,
@@ -222,9 +226,6 @@ object PlotGlMesh {
         val bx = positions[b * 3]
         val by = positions[b * 3 + 1]
         val bz = positions[b * 3 + 2]
-        val cx = positions[c * 3]
-        val cy = positions[c * 3 + 1]
-        val cz = positions[c * 3 + 2]
         val dx = positions[d * 3]
         val dy = positions[d * 3 + 1]
         val dz = positions[d * 3 + 2]
@@ -243,12 +244,18 @@ object PlotGlMesh {
             nx /= len
             ny /= len
             nz /= len
-            for (v in intArrayOf(a, b, c, d)) {
-                normals[v * 3] += nx
-                normals[v * 3 + 1] += ny
-                normals[v * 3 + 2] += nz
-            }
+            // 手动展开：intArrayOf(a,b,c,d) 会在每个单元多分配一个数组。
+            addNormal(normals, a, nx, ny, nz)
+            addNormal(normals, b, nx, ny, nz)
+            addNormal(normals, c, nx, ny, nz)
+            addNormal(normals, d, nx, ny, nz)
         }
+    }
+
+    private fun addNormal(normals: FloatArray, v: Int, nx: Float, ny: Float, nz: Float) {
+        normals[v * 3] += nx
+        normals[v * 3 + 1] += ny
+        normals[v * 3 + 2] += nz
     }
 
     private fun buildContourLines(
@@ -261,7 +268,10 @@ object PlotGlMesh {
         levelCount: Int,
     ): FloatArray {
         if (zMax <= zMin || levelCount <= 0) return FloatArray(0)
-        val lines = mutableListOf<Float>()
+        var lines = FloatArray(1024)
+        var count = 0
+        // 一个单元最多 4 个交点，每个交点存 (x, y)。
+        val hits = DoubleArray(8)
         for (k in 0 until levelCount) {
             val level = zMin + (zMax - zMin) * (k + 1) / (levelCount + 1)
             for (i in 0 until n - 1) {
@@ -270,31 +280,34 @@ object PlotGlMesh {
                     val b = a + 1
                     val c = a + n + 1
                     val d = a + n
-                    if (!listOf(a, b, c, d).all { zs[it].isFinite() }) continue
-                    val hits = mutableListOf<DoubleArray>()
-                    edgeHit(zs[a], zs[b], xs[i], ys[j], xs[i + 1], ys[j], level)?.let { hits += it }
-                    edgeHit(zs[b], zs[c], xs[i + 1], ys[j], xs[i + 1], ys[j + 1], level)?.let { hits += it }
-                    edgeHit(zs[c], zs[d], xs[i + 1], ys[j + 1], xs[i], ys[j + 1], level)?.let { hits += it }
-                    edgeHit(zs[d], zs[a], xs[i], ys[j + 1], xs[i], ys[j], level)?.let { hits += it }
+                    if (!allFinite(zs, a, b, c, d)) continue
+                    var hitCount = 0
+                    hitCount = addEdgeHit(hits, hitCount, zs[a], zs[b], xs[i], ys[j], xs[i + 1], ys[j], level)
+                    hitCount = addEdgeHit(hits, hitCount, zs[b], zs[c], xs[i + 1], ys[j], xs[i + 1], ys[j + 1], level)
+                    hitCount = addEdgeHit(hits, hitCount, zs[c], zs[d], xs[i + 1], ys[j + 1], xs[i], ys[j + 1], level)
+                    hitCount = addEdgeHit(hits, hitCount, zs[d], zs[a], xs[i], ys[j + 1], xs[i], ys[j], level)
                     var p = 0
-                    while (p + 1 < hits.size) {
-                        val p0 = hits[p]
-                        val p1 = hits[p + 1]
-                        lines += p0[0].toFloat()
-                        lines += p0[1].toFloat()
-                        lines += 0f
-                        lines += p1[0].toFloat()
-                        lines += p1[1].toFloat()
-                        lines += 0f
+                    while (p + 1 < hitCount) {
+                        if (count + 6 > lines.size) lines = lines.copyOf(lines.size * 2)
+                        lines[count] = hits[p * 2].toFloat()
+                        lines[count + 1] = hits[p * 2 + 1].toFloat()
+                        lines[count + 2] = 0f
+                        lines[count + 3] = hits[(p + 1) * 2].toFloat()
+                        lines[count + 4] = hits[(p + 1) * 2 + 1].toFloat()
+                        lines[count + 5] = 0f
+                        count += 6
                         p += 2
                     }
                 }
             }
         }
-        return lines.toFloatArray()
+        return if (count == lines.size) lines else lines.copyOf(count)
     }
 
-    private fun edgeHit(
+    /** 命中则把交点写入 [hits] 并返回新的交点数，否则原样返回。 */
+    private fun addEdgeHit(
+        hits: DoubleArray,
+        hitCount: Int,
         z0: Float,
         z1: Float,
         x0: Double,
@@ -302,40 +315,42 @@ object PlotGlMesh {
         x1: Double,
         y1: Double,
         level: Float,
-    ): DoubleArray? {
+    ): Int {
         val d0 = z0 - level
         val d1 = z1 - level
-        if (d0 * d1 > 0f) return null
-        if (d0 == d1) return null
+        if (d0 * d1 > 0f) return hitCount
+        if (d0 == d1) return hitCount
         val t = (d0 / (d0 - d1)).toDouble()
-        return doubleArrayOf(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)
+        hits[hitCount * 2] = x0 + (x1 - x0) * t
+        hits[hitCount * 2 + 1] = y0 + (y1 - y0) * t
+        return hitCount + 1
     }
 
-    /** 近似 viridis 色表，线性插值。 */
-    private fun viridis(t: Float): FloatArray {
-        val x = (t.coerceIn(0f, 1f)) * (VIRIDIS_STOPS.size - 1)
-        val i = x.toInt().coerceIn(0, VIRIDIS_STOPS.size - 2)
+    /** 近似 viridis 色表，线性插值；直接写入目标数组，避免逐点分配。 */
+    private fun viridisInto(t: Float, dest: FloatArray, offset: Int) {
+        val stops = VIRIDIS_STOPS.size / 3
+        val x = (t.coerceIn(0f, 1f)) * (stops - 1)
+        val i = x.toInt().coerceIn(0, stops - 2)
         val f = x - i
-        val a = VIRIDIS_STOPS[i]
-        val b = VIRIDIS_STOPS[i + 1]
-        return floatArrayOf(
-            a[0] + (b[0] - a[0]) * f,
-            a[1] + (b[1] - a[1]) * f,
-            a[2] + (b[2] - a[2]) * f,
-        )
+        val a = i * 3
+        val b = a + 3
+        dest[offset] = VIRIDIS_STOPS[a] + (VIRIDIS_STOPS[b] - VIRIDIS_STOPS[a]) * f
+        dest[offset + 1] = VIRIDIS_STOPS[a + 1] + (VIRIDIS_STOPS[b + 1] - VIRIDIS_STOPS[a + 1]) * f
+        dest[offset + 2] = VIRIDIS_STOPS[a + 2] + (VIRIDIS_STOPS[b + 2] - VIRIDIS_STOPS[a + 2]) * f
     }
 
-    private val VIRIDIS_STOPS = listOf(
-        floatArrayOf(0.267f, 0.005f, 0.329f),
-        floatArrayOf(0.283f, 0.141f, 0.458f),
-        floatArrayOf(0.254f, 0.265f, 0.530f),
-        floatArrayOf(0.207f, 0.372f, 0.553f),
-        floatArrayOf(0.164f, 0.471f, 0.558f),
-        floatArrayOf(0.128f, 0.567f, 0.551f),
-        floatArrayOf(0.135f, 0.659f, 0.518f),
-        floatArrayOf(0.267f, 0.749f, 0.441f),
-        floatArrayOf(0.478f, 0.821f, 0.318f),
-        floatArrayOf(0.741f, 0.873f, 0.150f),
-        floatArrayOf(0.993f, 0.906f, 0.144f),
+    /** 11 个 RGB 停靠点，扁平存放。 */
+    private val VIRIDIS_STOPS = floatArrayOf(
+        0.267f, 0.005f, 0.329f,
+        0.283f, 0.141f, 0.458f,
+        0.254f, 0.265f, 0.530f,
+        0.207f, 0.372f, 0.553f,
+        0.164f, 0.471f, 0.558f,
+        0.128f, 0.567f, 0.551f,
+        0.135f, 0.659f, 0.518f,
+        0.267f, 0.749f, 0.441f,
+        0.478f, 0.821f, 0.318f,
+        0.741f, 0.873f, 0.150f,
+        0.993f, 0.906f, 0.144f,
     )
 }
