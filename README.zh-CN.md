@@ -9,14 +9,14 @@
   <strong>简体中文</strong>
 </p>
 
-[下载 MaxMath 1.0.0 APK](https://github.com/yueye6811/MaxMath/releases/download/v1.0.0/MaxMath-v1.0.0-arm64-v8a.apk)
-· [发布说明](https://github.com/yueye6811/MaxMath/releases/tag/v1.0.0)
+[下载 MaxMath 1.0.1 APK](https://github.com/yueye6811/MaxMath/releases/download/v1.0.1/MaxMath-v1.0.1-arm64-v8a.apk)
+· [发布说明](https://github.com/yueye6811/MaxMath/releases/tag/v1.0.1)
 
 基于 GNU Maxima 的离线 Android 高等代数计算与交互式绘图应用。界面使用
 Kotlin 与 Jetpack Compose，数学输入由纯 Kotlin 解析器处理，复杂符号计算在独立
 引擎进程中执行。
 
-> 当前版本 1.0.0；最低系统 Android 8.0（API 26）；原生计算引擎目前仅提供
+> 当前版本 1.0.1；最低系统 Android 8.0（API 26）；原生计算引擎目前仅提供
 > `arm64-v8a` 构建流程。
 
 ## 功能
