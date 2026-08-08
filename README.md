@@ -1,7 +1,7 @@
 # MaxMath (Higher Algebra Calculator)
 
-[![CI](https://github.com/yueye6811/MaxMath/actions/workflows/ci.yml/badge.svg)](https://github.com/yueye6811/MaxMath/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/yueye6811/MaxMath?label=release)](https://github.com/yueye6811/MaxMath/releases/latest)
+[![CI](https://github.com/ParuhParhat/MaxMath/actions/workflows/ci.yml/badge.svg)](https://github.com/ParuhParhat/MaxMath/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ParuhParhat/MaxMath?label=release)](https://github.com/ParuhParhat/MaxMath/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 <p align="center">
@@ -9,8 +9,8 @@
   <a href="README.zh-CN.md"><strong>简体中文</strong></a>
 </p>
 
-[Download MaxMath 1.1.1 APK](https://github.com/yueye6811/MaxMath/releases/download/v1.1.1/MaxMath-v1.1.1-arm64-v8a.apk)
-· [Release notes](https://github.com/yueye6811/MaxMath/releases/tag/v1.1.1)
+[Download MaxMath 1.1.1 APK](https://github.com/ParuhParhat/MaxMath/releases/download/v1.1.1/MaxMath-v1.1.1-arm64-v8a.apk)
+· [Release notes](https://github.com/ParuhParhat/MaxMath/releases/tag/v1.1.1)
 
 MaxMath is an offline Android app for higher-algebra computation and interactive
 plotting, powered by GNU Maxima. Its interface is built with Kotlin and Jetpack
@@ -56,7 +56,7 @@ are sampled locally from the same expression AST and rendered with OpenGL.
 ## Getting the Source
 
 ~~~bash
-git clone https://github.com/yueye6811/MaxMath.git
+git clone https://github.com/ParuhParhat/MaxMath.git
 cd MaxMath
 ~~~
 

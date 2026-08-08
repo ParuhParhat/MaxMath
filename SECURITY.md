@@ -8,7 +8,7 @@
 
 请不要在公开 Issue 中披露尚未修复的漏洞。请通过 GitHub 的私有漏洞报告入口提交：
 
-https://github.com/yueye6811/MaxMath/security/advisories/new
+https://github.com/ParuhParhat/MaxMath/security/advisories/new
 
 如果该页面没有提供私密报告入口，请创建一个不含漏洞细节的普通 Issue，仅说明希望
 取得私密安全联系渠道。维护者回复前，请勿公开复现步骤、利用代码或敏感日志。
