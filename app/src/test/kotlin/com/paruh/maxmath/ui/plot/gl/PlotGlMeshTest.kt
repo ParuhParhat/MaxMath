@@ -82,6 +82,48 @@ class PlotGlMeshTest {
     }
 
     @Test
+    fun `grid density grows with zoom and stays within the index limit`() {
+        assertEquals(PlotGlMesh.DEFAULT_GRID, PlotGlMesh.gridFor(1f))
+        // 缩小不该让网格比默认还稀疏——那是在给已经看不清的图再降一档。
+        assertEquals(PlotGlMesh.DEFAULT_GRID, PlotGlMesh.gridFor(0.5f))
+        assertTrue(PlotGlMesh.gridFor(4f) > PlotGlMesh.gridFor(2f))
+        assertTrue(PlotGlMesh.gridFor(2f) > PlotGlMesh.gridFor(1f))
+        // 手势能到的最大缩放是 8，无论如何都要落在 buildSurface 的合法区间里
+        for (zoom in listOf(0.5f, 1f, 2f, 4f, 8f, 100f)) {
+            val grid = PlotGlMesh.gridFor(zoom)
+            assertTrue("zoom=$zoom 给出 grid=$grid", grid in 2..PlotGlMesh.MAX_GRID)
+        }
+    }
+
+    @Test
+    fun `mesh at the densest grid still fits unsigned short indices`() {
+        // gridFor 的上限必须真的能构建出来：索引全部要塞进 unsigned short。
+        val mesh = PlotGlMesh.buildSurface(
+            parse("x+y"),
+            -1.0,
+            1.0,
+            -1.0,
+            1.0,
+            grid = PlotGlMesh.MAX_GRID,
+        )
+        assertEquals(PlotGlMesh.MAX_GRID * PlotGlMesh.MAX_GRID * 3, mesh.positions.size)
+        assertTrue(mesh.indices.all { it in 0..0xFFFF })
+    }
+
+    @Test
+    fun `denser grid resolves more of the same surface`() {
+        // 同一个函数、同一个范围，网格加密后顶点更多、三角形更多——
+        // 这正是放大时「细节变多」的来源。
+        val coarse = PlotGlMesh.buildSurface(parse("sin(x)*cos(y)"), -3.0, 3.0, -3.0, 3.0, grid = 40)
+        val fine = PlotGlMesh.buildSurface(parse("sin(x)*cos(y)"), -3.0, 3.0, -3.0, 3.0, grid = 80)
+        assertTrue(fine.positions.size > coarse.positions.size)
+        assertTrue(fine.indices.size > coarse.indices.size)
+        // z 的取值范围应当收敛到同一段，加密不该改变函数本身
+        assertEquals(coarse.zMin, fine.zMin, 0.1f)
+        assertEquals(coarse.zMax, fine.zMax, 0.1f)
+    }
+
+    @Test
     fun `grid above unsigned short vertex limit is rejected`() {
         val error = assertThrows(IllegalArgumentException::class.java) {
             PlotGlMesh.buildSurface(parse("x"), -1.0, 1.0, -1.0, 1.0, grid = 300)

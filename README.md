@@ -29,7 +29,8 @@ symbolic computations run in a separate engine process.
 - Vector spaces: inner product, norm, and Gram-Schmidt orthogonalization
 - Quadratic forms: expansion, eigenvalues, and signature
 - Calculus: limits, derivatives of arbitrary order, and definite or indefinite integrals
-- Plotting: touch-enabled 2D multi-function plots, 3D surfaces, and contour plots
+- Plotting: touch-enabled 2D multi-function plots, 3D surfaces, and contour plots,
+  all with axis ticks and numeric labels
 - Input: implicit multiplication, radicals, fractions, common functions, π/e, and natural equation syntax
 - Output: offline LaTeX rendering, copyable text, and PNG saving or sharing
 - Localization: Chinese, English, or the system language

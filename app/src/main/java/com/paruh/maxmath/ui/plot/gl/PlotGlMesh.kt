@@ -1,7 +1,9 @@
 package com.paruh.maxmath.ui.plot.gl
 
-import com.paruh.maxmath.parser.Evaluator
+import com.paruh.maxmath.parser.CompiledExpr
 import com.paruh.maxmath.parser.Expr
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.sqrt
 
 /**
@@ -26,7 +28,23 @@ data class GlMesh(
 
 object PlotGlMesh {
 
-    private const val DEFAULT_GRID = 120
+    const val DEFAULT_GRID = 120
+
+    /** GL ES 2.0 用 unsigned short 索引，n×n 顶点要求 n² ≤ 65535。 */
+    const val MAX_GRID = 255
+
+    /** 槽位顺序：slots[0] = x，slots[1] = y。 */
+    private val XY_VARS = listOf("x", "y")
+
+    /**
+     * 按缩放倍数挑网格密度。
+     *
+     * 曲面放大时数据范围不变（转着看的东西再改范围会让人失去方位感），
+     * 所以「更多细节」只能来自更密的网格——否则放大后看到的只是被拉大的
+     * 多边形。按 √zoom 增长：屏幕上的三角形边长大致维持不变。
+     */
+    fun gridFor(zoom: Float): Int =
+        (DEFAULT_GRID * sqrt(zoom.coerceAtLeast(1f))).toInt().coerceIn(DEFAULT_GRID, MAX_GRID)
 
     fun buildSurface(
         expr: Expr,
@@ -36,7 +54,7 @@ object PlotGlMesh {
         yMax: Double,
         grid: Int = DEFAULT_GRID,
     ): GlMesh {
-        require(grid in 2..255) { "grid 必须在 2..255 之间（GL ES 2.0 索引上限 65535）" }
+        require(grid in 2..MAX_GRID) { "grid 必须在 2..$MAX_GRID 之间（GL ES 2.0 索引上限 65535）" }
         val (xs, ys, zs) = evaluateGrid(expr, xMin, xMax, yMin, yMax, grid)
         val n = grid
         val positions = FloatArray(n * n * 3)
@@ -112,7 +130,7 @@ object PlotGlMesh {
         grid: Int = DEFAULT_GRID,
         levels: Int = 10,
     ): GlMesh {
-        require(grid in 2..255) { "grid 必须在 2..255 之间（GL ES 2.0 索引上限 65535）" }
+        require(grid in 2..MAX_GRID) { "grid 必须在 2..$MAX_GRID 之间（GL ES 2.0 索引上限 65535）" }
         val (xs, ys, zs) = evaluateGrid(expr, xMin, xMax, yMin, yMax, grid)
         val n = grid
         val positions = FloatArray(n * n * 3)
@@ -168,6 +186,11 @@ object PlotGlMesh {
     private fun allFinite(zs: FloatArray, a: Int, b: Int, c: Int, d: Int): Boolean =
         zs[a].isFinite() && zs[b].isFinite() && zs[c].isFinite() && zs[d].isFinite()
 
+    /**
+     * 在 n×n 网格上求值。表达式先 [CompiledExpr.compile] 一次，之后每个采样点
+     * 只有 double 运算：走 `Evaluator` 的话，每个点都要重新解析每个数字字面量
+     * 并对 x、y 各做一次装箱的 HashMap 查找，而这里默认要跑 14400 个点。
+     */
     private fun evaluateGrid(
         expr: Expr,
         xMin: Double,
@@ -179,12 +202,13 @@ object PlotGlMesh {
         val xs = linspace(xMin, xMax, n)
         val ys = linspace(yMin, yMax, n)
         val zs = FloatArray(n * n)
-        val vars = HashMap<String, Double>()
+        val compiled = CompiledExpr.compile(expr, XY_VARS)
+        val slots = compiled.newSlots()
         for (i in 0 until n) {
-            vars["x"] = xs[i]
+            slots[0] = xs[i]
             for (j in 0 until n) {
-                vars["y"] = ys[j]
-                zs[i * n + j] = Evaluator.eval(expr, vars).toFloat()
+                slots[1] = ys[j]
+                zs[i * n + j] = compiled.eval(slots).toFloat()
             }
         }
         return Triple(xs, ys, zs)
@@ -258,6 +282,17 @@ object PlotGlMesh {
         normals[v * 3 + 2] += nz
     }
 
+    /**
+     * Marching squares。**按单元遍历，等值线在内层**——反过来（原实现）意味着
+     * 默认 10 条等值线要把 14161 个单元各走 10 遍，每遍重读四个角、重做一次
+     * 有限性判断，一共 141610 次。
+     *
+     * 单元一次读齐四角后，只有落在 [cellMin, cellMax] 之间的等值线才可能穿过
+     * 它，典型单元因此只需试 1~2 条而不是全部 10 条。
+     *
+     * 与原实现相比线段的**输出顺序**从「按层」变成「按单元」。它们是各自独立、
+     * 同色的 GL_LINES，画面完全相同。
+     */
     private fun buildContourLines(
         xs: DoubleArray,
         ys: DoubleArray,
@@ -268,24 +303,43 @@ object PlotGlMesh {
         levelCount: Int,
     ): FloatArray {
         if (zMax <= zMin || levelCount <= 0) return FloatArray(0)
+        val divisions = levelCount + 1
+        val levels = FloatArray(levelCount) { zMin + (zMax - zMin) * (it + 1) / divisions }
+        // 等值线等距，所以「z 值 → 等值线下标」是一次乘法。
+        val toLevelIndex = divisions.toDouble() / (zMax - zMin).toDouble()
+
         var lines = FloatArray(1024)
         var count = 0
         // 一个单元最多 4 个交点，每个交点存 (x, y)。
         val hits = DoubleArray(8)
-        for (k in 0 until levelCount) {
-            val level = zMin + (zMax - zMin) * (k + 1) / (levelCount + 1)
-            for (i in 0 until n - 1) {
-                for (j in 0 until n - 1) {
-                    val a = i * n + j
-                    val b = a + 1
-                    val c = a + n + 1
-                    val d = a + n
-                    if (!allFinite(zs, a, b, c, d)) continue
+        for (i in 0 until n - 1) {
+            for (j in 0 until n - 1) {
+                val a = i * n + j
+                val b = a + 1
+                val c = a + n + 1
+                val d = a + n
+                val za = zs[a]
+                val zb = zs[b]
+                val zc = zs[c]
+                val zd = zs[d]
+                if (!za.isFinite() || !zb.isFinite() || !zc.isFinite() || !zd.isFinite()) continue
+                val cellMin = minOf(minOf(za, zb), minOf(zc, zd))
+                val cellMax = maxOf(maxOf(za, zb), maxOf(zc, zd))
+
+                // 下标区间两端各放宽一格，格内再用 [cellMin, cellMax] 精确判断：
+                // 区间只用来剪枝，判定权在精确比较手里，浮点舍入漏不掉线段。
+                val kLo = (ceil((cellMin - zMin).toDouble() * toLevelIndex).toInt() - 2)
+                    .coerceAtLeast(0)
+                val kHi = floor((cellMax - zMin).toDouble() * toLevelIndex).toInt()
+                    .coerceAtMost(levelCount - 1)
+                for (k in kLo..kHi) {
+                    val level = levels[k]
+                    if (level < cellMin || level > cellMax) continue
                     var hitCount = 0
-                    hitCount = addEdgeHit(hits, hitCount, zs[a], zs[b], xs[i], ys[j], xs[i + 1], ys[j], level)
-                    hitCount = addEdgeHit(hits, hitCount, zs[b], zs[c], xs[i + 1], ys[j], xs[i + 1], ys[j + 1], level)
-                    hitCount = addEdgeHit(hits, hitCount, zs[c], zs[d], xs[i + 1], ys[j + 1], xs[i], ys[j + 1], level)
-                    hitCount = addEdgeHit(hits, hitCount, zs[d], zs[a], xs[i], ys[j + 1], xs[i], ys[j], level)
+                    hitCount = addEdgeHit(hits, hitCount, za, zb, xs[i], ys[j], xs[i + 1], ys[j], level)
+                    hitCount = addEdgeHit(hits, hitCount, zb, zc, xs[i + 1], ys[j], xs[i + 1], ys[j + 1], level)
+                    hitCount = addEdgeHit(hits, hitCount, zc, zd, xs[i + 1], ys[j + 1], xs[i], ys[j + 1], level)
+                    hitCount = addEdgeHit(hits, hitCount, zd, za, xs[i], ys[j + 1], xs[i], ys[j], level)
                     var p = 0
                     while (p + 1 < hitCount) {
                         if (count + 6 > lines.size) lines = lines.copyOf(lines.size * 2)

@@ -4,7 +4,8 @@ import com.paruh.maxmath.ui.plot.PlotRange
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class PlotGlRendererTest {
+/** 原 PlotGlRendererTest：这些矩阵已从渲染器搬到 [PlotGlModels]，断言未变。 */
+class PlotGlModelsTest {
 
     private fun transformPoint(m: Mat4, x: Float, y: Float, z: Float = 0f): FloatArray {
         val v = floatArrayOf(x, y, z, 1f)
@@ -19,7 +20,7 @@ class PlotGlRendererTest {
     @Test
     fun `surface normalize maps data bounds to unit cube`() {
         val range = PlotRange(-2.0, 2.0, -1.0, 3.0)
-        val normalize = PlotGlRenderer.surfaceNormalize(range, zMin = -1f, zMax = 3f)
+        val normalize = PlotGlModels.surfaceNormalize(range, zMin = -1f, zMax = 3f)
 
         val minCorner = transformPoint(normalize, -2f, -1f, -1f)
         val maxCorner = transformPoint(normalize, 2f, 3f, 3f)
@@ -38,7 +39,7 @@ class PlotGlRendererTest {
     @Test
     fun `contour line model normalizes data range like mesh`() {
         val range = PlotRange(-2.0, 2.0, -1.0, 3.0)
-        val model = PlotGlRenderer.contourLineModel(GlViewState(kind = GlPlotKind.CONTOUR), range)
+        val model = PlotGlModels.contourLineModel(GlViewState(kind = GlPlotKind.CONTOUR), range)
 
         val bl = transformPoint(model, -2f, -1f)
         val tr = transformPoint(model, 2f, 3f)
@@ -53,7 +54,7 @@ class PlotGlRendererTest {
 
     @Test
     fun `contour frame model stays in normalized space and applies pan zoom`() {
-        val model = PlotGlRenderer.contourFrameModel(
+        val model = PlotGlModels.contourFrameModel(
             GlViewState(kind = GlPlotKind.CONTOUR, panX = 0.5f, zoom = 2f),
         )
 
@@ -65,7 +66,7 @@ class PlotGlRendererTest {
     @Test
     fun `contour line model respects pan and zoom`() {
         val range = PlotRange(-2.0, 2.0, -2.0, 2.0)
-        val model = PlotGlRenderer.contourLineModel(
+        val model = PlotGlModels.contourLineModel(
             GlViewState(kind = GlPlotKind.CONTOUR, panX = 0.5f, zoom = 2f),
             range,
         )

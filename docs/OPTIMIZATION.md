@@ -310,9 +310,10 @@ adb shell dumpsys gfxinfo com.paruh.maxmath framestats
 - **R8 / resource shrinking.** Needs keep rules for Chaquopy and JLaTeXMath
   (both resolve reflectively) plus a signed-release smoke test. Not a blind flip.
 - **Baseline profile** for Compose startup — none exists.
-- **§3e: compile the AST once.** `Evaluator.eval` recurses `Expr` per sample
-  with a `HashMap` lookup per variable and a fresh `List` per `Expr.Call`. Worth
-  it only if §3a–§3d leave measurable headroom.
+- ~~**§3e: compile the AST once.**~~ Done on `perf/gl-3d-path` as
+  `parser/…/CompiledExpr.kt`, wired into `PlotGlMesh.evaluateGrid` (the n² grid,
+  where it actually bites). `Plot2DPainter` still calls `Evaluator`. No timings
+  yet — this note records where the code landed, not a measured win.
 - **Engine error strings are hard-coded Chinese** (`"引擎尚未初始化"`,
   `"计算超时"`) and surface verbatim under English locale, while `app/` correctly
   uses `R.string`. User-visible, and a natural follow-up to the bilingual README

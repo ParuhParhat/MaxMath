@@ -6,6 +6,10 @@ package com.paruh.maxmath.parser
  *
  * 非有限值（NaN / ±Infinity）直接向上传播，由绘图层负责断线；
  * 不支持在实值上下文中求值的 `i` 返回 NaN（numpy 中复数转 float 同样失败）。
+ *
+ * 同一棵 AST 要在同一组变量上求值成千上万次时（3D 曲面的 n² 网格）用
+ * [CompiledExpr]：它把这里每次都要重做的字面量解析与变量查找挪到构建期。
+ * 本类仍是可读的参考实现，两者的数值一致性由 `CompiledExprTest` 钉住。
  */
 object Evaluator {
 
@@ -37,53 +41,24 @@ object Evaluator {
         is Expr.Call -> call(expr, vars)
     }
 
+    /**
+     * 函数公式来自 [MathFunctions]，与 [CompiledExpr] 是同一份。
+     *
+     * 参数逐个按需求值，不再先 `args.map { }` 成一个 List：求值是纯函数，
+     * 元数不符时提前返回 NaN 与「先全求值再判元数」结果相同，但每个
+     * [Expr.Call] 少一次装箱 List 分配——2D 那条路径每帧都会走到这里。
+     */
     private fun call(call: Expr.Call, vars: Map<String, Double>): Double {
-        val args = call.args.map { eval(it, vars) }
-        return when (call.name) {
-            "ln", "log" -> unary(args, Math::log)
-            "exp" -> unary(args, Math::exp)
-            "sqrt" -> unary(args, Math::sqrt)
-            "abs" -> unary(args, Math::abs)
-            "floor" -> unary(args, Math::floor)
-            "ceiling" -> unary(args, Math::ceil)
-            "sin" -> unary(args, Math::sin)
-            "cos" -> unary(args, Math::cos)
-            "tan" -> unary(args, Math::tan)
-            "sinh" -> unary(args, Math::sinh)
-            "cosh" -> unary(args, Math::cosh)
-            "tanh" -> unary(args, Math::tanh)
-            "asin" -> unary(args, Math::asin)
-            "acos" -> unary(args, Math::acos)
-            "atan" -> unary(args, Math::atan)
-            "asinh" -> unary(args) { Math.log(it + Math.sqrt(it * it + 1.0)) }
-            "acosh" -> unary(args) { Math.log(it + Math.sqrt(it * it - 1.0)) }
-            "atanh" -> unary(args) { 0.5 * Math.log((1.0 + it) / (1.0 - it)) }
-            "cot" -> unary(args) { 1.0 / Math.tan(it) }
-            "sec" -> unary(args) { 1.0 / Math.cos(it) }
-            "csc" -> unary(args) { 1.0 / Math.sin(it) }
-            "acot" -> unary(args) { Math.atan(1.0 / it) }
-            "asec" -> unary(args) { Math.acos(1.0 / it) }
-            "acsc" -> unary(args) { Math.asin(1.0 / it) }
-            "coth" -> unary(args) { 1.0 / Math.tanh(it) }
-            "sech" -> unary(args) { 1.0 / Math.cosh(it) }
-            "csch" -> unary(args) { 1.0 / Math.sinh(it) }
-            "acoth" -> unary(args) { 0.5 * Math.log((it + 1.0) / (it - 1.0)) }
-            "asech" -> unary(args) { Math.log(1.0 / it + Math.sqrt(1.0 / (it * it) - 1.0)) }
-            "acsch" -> unary(args) { Math.log(1.0 / it + Math.sqrt(1.0 / (it * it) + 1.0)) }
-            "min" -> variadicReduce(args) { a, b -> minOf(a, b) }
-            "max" -> variadicReduce(args) { a, b -> maxOf(a, b) }
-            else -> Double.NaN
+        val reducer = MathFunctions.reducer(call.name)
+        if (reducer != null) {
+            // 空参数视为无法求值；NaN 传播在 reducer 内部。
+            if (call.args.isEmpty()) return Double.NaN
+            var acc = eval(call.args[0], vars)
+            for (i in 1 until call.args.size) acc = reducer(acc, eval(call.args[i], vars))
+            return acc
         }
-    }
-
-    private fun unary(args: List<Double>, f: (Double) -> Double): Double =
-        if (args.size == 1) f(args[0]) else Double.NaN
-
-    /** numpy 的 minimum/maximum 会传播 NaN；空参数视为无法求值。 */
-    private fun variadicReduce(args: List<Double>, op: (Double, Double) -> Double): Double {
-        if (args.isEmpty()) return Double.NaN
-        return args.reduce { acc, value ->
-            if (acc.isNaN() || value.isNaN()) Double.NaN else op(acc, value)
-        }
+        val fn = MathFunctions.unary(call.name) ?: return Double.NaN
+        if (call.args.size != 1) return Double.NaN
+        return fn(eval(call.args[0], vars))
     }
 }
