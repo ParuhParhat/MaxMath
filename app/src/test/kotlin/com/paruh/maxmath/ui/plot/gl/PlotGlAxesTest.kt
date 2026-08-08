@@ -101,7 +101,7 @@ class PlotGlAxesTest {
     }
 
     /**
-     * 相机距离与近远平面都是从 [PlotGlRenderer.CONTENT_RADIUS] 推出来的，
+     * 相机距离与近远平面都是从 [PlotGlCamera.CONTENT_RADIUS] 推出来的，
      * 所以这个半径必须真的兜住全部几何——兜不住就意味着包围盒被视锥切掉，
      * 而这正是把「缩放只应用一次」那次改动做出来要消灭的现象。
      *
@@ -117,7 +117,7 @@ class PlotGlAxesTest {
             // 常函数：z 跨度为 0，一个刻度都放不下。
             Triple(PlotRange(-5.0, 5.0, -2.0, 6.0), 3f, 3f),
         )
-        val limit = PlotGlRenderer.CONTENT_RADIUS
+        val limit = PlotGlCamera.CONTENT_RADIUS
         for ((range, zMin, zMax) in cases) {
             for (kind in GlPlotKind.values()) {
                 val axes = PlotGlAxes.build(range, zMin, zMax, kind)

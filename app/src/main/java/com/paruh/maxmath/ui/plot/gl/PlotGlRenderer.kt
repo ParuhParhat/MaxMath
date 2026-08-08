@@ -8,10 +8,7 @@ import com.paruh.maxmath.ui.plot.PlotRange
 import com.paruh.maxmath.ui.theme.GlPalette
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.atan
-import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tan
 
 enum class GlPlotKind { SURFACE, CONTOUR }
 
@@ -290,14 +287,16 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
     private fun updateCamera(s: GlViewState) {
         val kind = s.kind
         // 等高线是正交投影，与 zoom 无关：键里固定填 1，免得捏合时白重算。
-        val zoomKey = if (kind == GlPlotKind.SURFACE) s.zoom.coerceAtLeast(MIN_PROJECTION_ZOOM) else 1f
+        val zoomKey = if (kind == GlPlotKind.SURFACE) s.zoom.coerceAtLeast(PlotGlCamera.MIN_ZOOM) else 1f
         if (kind != projKind || width != projWidth || height != projHeight || zoomKey != projZoom) {
             val aspect = width.toFloat() / height
             if (kind == GlPlotKind.SURFACE) {
-                // 缩放靠收窄视场：tan(fov'/2) = tan(fov/2)/zoom，
-                // 屏幕上的放大倍率因此与 zoom 严格成正比。
-                val halfFov = atan(tan(FOV_RADIANS / 2f) / zoomKey)
-                projM.setPerspective(halfFov * 2f, aspect, NEAR_PLANE, FAR_PLANE)
+                projM.setPerspective(
+                    PlotGlCamera.fovForZoom(zoomKey),
+                    aspect,
+                    PlotGlCamera.NEAR_PLANE,
+                    PlotGlCamera.FAR_PLANE,
+                )
             } else {
                 projM.setOrtho(-aspect, aspect, -1f, 1f, -1f, 1f)
             }
@@ -310,7 +309,7 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
             rotYM.setRotationY(Math.toRadians(s.azimuthDeg.toDouble()).toFloat())
             rotXM.setRotationX(Math.toRadians(s.elevationDeg.toDouble()).toFloat())
             // 相机不动。推近相机来缩放会让盒子最近的角穿过近平面被切掉。
-            viewM.setLookAt(0f, 0f, EYE_DISTANCE, 0f, 0f, 0f, 0f, 1f, 0f)
+            viewM.setLookAt(0f, 0f, PlotGlCamera.EYE_DISTANCE, 0f, 0f, 0f, 0f, 1f, 0f)
         } else {
             viewM.setIdentity()
         }
@@ -643,46 +642,6 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
          */
         private val LIGHT_DIR = normalize(floatArrayOf(0.4f, 0.7f, 0.8f))
         private val IDENTITY_MAT3 = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
-        private val FOV_RADIANS = Math.toRadians(45.0).toFloat()
-
-        /** 只是防止除零，不是手势的缩放下限——那个在 GlGestureMath 里。 */
-        private const val MIN_PROJECTION_ZOOM = 0.05f
-
-        /**
-         * 归一化空间里坐标轴几何到原点的最大距离：包围盒的角是 √3≈1.732，
-         * 但刻度短线、数值标签和轴名都画在盒外，最远的是 z 轴名的锚点
-         * （约 2.028）。取 2.05 留一点余量。
-         *
-         * [PlotGlAxesTest] 会断言 [PlotGlAxes] 生成的每个顶点和标签锚点
-         * 都在这个半径内——这个常量是相机参数的依据，不能靠手算维持。
-         */
-        const val CONTENT_RADIUS = 2.05f
-
-        /**
-         * 相机到原点的距离。**不随 zoom 变**。
-         *
-         * 原来是 `EYE_DISTANCE / zoom`，同时模型又乘了一遍 `scale(zoom)`：
-         * 缩放被应用了两次（捏合 2 倍实际放大 4 倍），而且相机推近到 zoom≈1.7
-         * 时盒子最近的角就穿过近平面被切开了——曲面被切不容易看出来，
-         * 一条直棱被切非常显眼。现在缩放只由视场角承担，相机固定不动，
-         * 任何缩放级别都不可能切到几何。
-         *
-         * 半径 R 的球完整落在**竖直**视场里的条件是 d ≥ R/sin(fov/2)。
-         * 竖屏时宽高比小于 1、水平视场比竖直窄，角上的标签仍可能出屏——
-         * 那要靠调小 PlotGlAxes 的间距或按宽高比退相机，不在本次改动内。
-         */
-        private val EYE_DISTANCE = CONTENT_RADIUS / sin(FOV_RADIANS / 2f)
-
-        /**
-         * 近远平面贴着内容取，而不是 0.1..100，深度精度好得多。
-         *
-         * 留一成余量：正好取 EYE±R 的话，半径 R 上的点就压在平面上，
-         * 舍入到哪一侧全看运气。3.10..7.61 相比 0.1..100 依然是巨大的收窄。
-         */
-        private const val DEPTH_MARGIN = 1.1f
-        private val NEAR_PLANE = EYE_DISTANCE - CONTENT_RADIUS * DEPTH_MARGIN
-        private val FAR_PLANE = EYE_DISTANCE + CONTENT_RADIUS * DEPTH_MARGIN
-
         private fun normalize(v: FloatArray): FloatArray {
             val len = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
             return if (len == 0f) {
