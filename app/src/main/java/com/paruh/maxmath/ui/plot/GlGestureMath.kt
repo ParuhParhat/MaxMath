@@ -1,7 +1,6 @@
 package com.paruh.maxmath.ui.plot
 
 import androidx.compose.ui.geometry.Offset
-import com.paruh.maxmath.ui.plot.gl.GlPlotKind
 import com.paruh.maxmath.ui.plot.gl.GlViewState
 
 /**

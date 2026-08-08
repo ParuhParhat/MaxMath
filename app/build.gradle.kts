@@ -23,8 +23,8 @@ android {
         applicationId = "com.paruh.maxmath"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.0.1"
+        versionCode = 16
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -124,6 +124,9 @@ tasks.withType<Test>().configureEach {
         // Compose UI 测试依赖 debugImplementation 的 ui-test-manifest（其中声明了
         // exported 测试 Activity），release 变体不应打包该测试组件；
         // UI 行为与变体无关，debug 变体已覆盖。
-        exclude("**/*ScreenStateTest.class")
+        //
+        // 约定：所有用 createComposeRule 的测试都以 StateTest 结尾。原先只排除
+        // *ScreenStateTest，组件级的 *SectionStateTest 会漏网并在 release 变体炸掉。
+        exclude("**/*StateTest.class")
     }
 }

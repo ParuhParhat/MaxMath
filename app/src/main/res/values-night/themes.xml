@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      深色下换成深色平台主题：树里还有两个非 Compose 的 View
+      （JLatexMathView、GLSurfaceView），它们拿的是平台主题而不是 Compose 主题。
+    -->
+    <style name="Theme.MaxMath" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

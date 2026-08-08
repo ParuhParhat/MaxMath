@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.paruh.maxmath.R
@@ -67,7 +68,10 @@ class PlotViewModel(
         if (task.kind == PlotKind.PLOT_2D) {
             MaximaEngine.cancel()
         }
-        _state.value = PlotUiState(loading = true)
+        // 只改入口状态，不清空图像：重绘期间上一张图继续留在屏幕上。
+        // 完成时 regenerate2d/regenerateGl 仍整体赋值一个新的 PlotUiState，
+        // 这正是 2D↔3D 切换能丢掉另一种模式残留产物的原因，不要改成 copy。
+        _state.update { it.copy(loading = true, error = null) }
         job = viewModelScope.launch {
             when (task.kind) {
                 PlotKind.PLOT_2D -> regenerate2d(task)
@@ -76,10 +80,11 @@ class PlotViewModel(
         }
     }
 
+    /** 与 CalcViewModel.cancel 一致：撤销请求，不清屏。 */
     fun cancel() {
         job?.cancel()
         MaximaEngine.cancel()
-        _state.value = PlotUiState()
+        _state.update { it.copy(loading = false) }
     }
 
     private suspend fun regenerate2d(task: PlotTask) {

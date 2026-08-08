@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -19,13 +18,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -44,16 +41,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -63,10 +59,14 @@ import com.paruh.maxmath.R
 import com.paruh.maxmath.engine.PlotKind
 import com.paruh.maxmath.engine.PlotTask
 import com.paruh.maxmath.ui.CalcUiState
+import com.paruh.maxmath.ui.components.ComputeActionRow
 import com.paruh.maxmath.ui.components.ModuleScaffold
 import com.paruh.maxmath.ui.components.NumberField
 import com.paruh.maxmath.ui.components.OpChipRow
 import com.paruh.maxmath.ui.components.ResultCard
+import com.paruh.maxmath.ui.theme.LocalPlotPalette
+import com.paruh.maxmath.ui.theme.Sizing
+import com.paruh.maxmath.ui.theme.Spacing
 import com.paruh.maxmath.ui.plot.EnginePlotEngine
 import com.paruh.maxmath.ui.plot.GlGestureMath
 import com.paruh.maxmath.ui.plot.Plot2DPainter
@@ -95,6 +95,7 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
         },
     )
     val state by vm.state.collectAsState()
+    val plotPalette = LocalPlotPalette.current
 
     var mode by rememberSaveable { mutableStateOf(PlotKind.PLOT_2D) }
     var functions by rememberSaveable { mutableStateOf("x^2\nsin(x)") }
@@ -247,16 +248,18 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 这六个字段是全应用仅有的纯数值输入（parseRange 用 toDoubleOrNull），
+        // 因此保留 NumberField 默认的 Decimal 键盘。
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             NumberField(stringResource(R.string.xmin), xMin) { xMin = it }
             NumberField(stringResource(R.string.xmax), xMax) { xMax = it }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             NumberField(stringResource(R.string.ymin), yMin) { yMin = it }
             NumberField(stringResource(R.string.ymax), yMax) { yMax = it }
         }
         if (mode == PlotKind.PLOT_3D) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 NumberField(stringResource(R.string.azimuth), azimuth) { azimuth = it }
                 NumberField(stringResource(R.string.elevation), elevation) { elevation = it }
             }
@@ -268,9 +271,14 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
             }
         }
 
-        Button(onClick = { regenerate() }, enabled = !state.loading) {
-            Text(stringResource(R.string.regenerate))
-        }
+        ComputeActionRow(
+            loading = state.loading,
+            onCompute = { regenerate() },
+            onCancel = vm::cancel,
+            computeLabel = stringResource(R.string.regenerate),
+        )
+        // 刻意保持原样传 CalcUiState(loading, error)：response 恒为 null，
+        // 绘图页复用的就是这张标准进度/错误卡片，PlotScreenStateTest 盯着这点。
         ResultCard(
             state = CalcUiState(loading = state.loading, error = state.error),
             onCopyTex = {},
@@ -292,7 +300,7 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(3f / 2f)
+                .aspectRatio(Sizing.PLOT_ASPECT)
                 .clip(MaterialTheme.shapes.medium)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .onSizeChanged { size ->
@@ -360,7 +368,14 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
                         null
                     }
                     if (vp != null) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                // 重绘期间把旧图淡下去。只对 2D 分支这么做：
+                                // 给承载 GLSurfaceView 的 AndroidView 加 alpha 会强制
+                                // 离屏图层，而那块 surface 是在窗口上挖洞的，会出现瑕疵。
+                                .alpha(if (state.loading) 0.45f else 1f),
+                        ) {
                             Plot2DPainter.draw(
                                 canvas = this.drawContext.canvas,
                                 size = size,
@@ -368,6 +383,7 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
                                 expressions = exprs,
                                 annotations = ann,
                                 textSizePx = with(density) { 10.sp.toPx() },
+                                palette = plotPalette,
                             )
                         }
                     }
@@ -375,9 +391,10 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
                 mode == PlotKind.PLOT_2D && bitmap != null -> {
                     Image(
                         bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "plot",
+                        contentDescription = stringResource(R.string.plot_preview),
                         modifier = Modifier
                             .fillMaxSize()
+                            .alpha(if (state.loading) 0.45f else 1f)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
@@ -387,7 +404,11 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
                     )
                 }
                 mode != PlotKind.PLOT_2D && state.glMesh != null -> {
-                    PlotGlSurface(controller = glController, modifier = Modifier.fillMaxSize())
+                    PlotGlSurface(
+                        controller = glController,
+                        modifier = Modifier.fillMaxSize(),
+                        palette = plotPalette.gl,
+                    )
                 }
                 else -> {
                     Text(
@@ -400,17 +421,18 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
             touchCoord?.let { coord ->
                 Text(
                     coord,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.inverseOnSurface,
                     fontSize = 14.sp,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.6f))
-                        .padding(4.dp),
+                        .padding(Spacing.s)
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f))
+                        .padding(Spacing.xs),
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             TextButton(onClick = { saveCurrent() }) {
                 Text(stringResource(R.string.save_png))
             }

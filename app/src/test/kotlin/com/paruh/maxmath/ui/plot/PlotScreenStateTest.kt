@@ -2,6 +2,7 @@ package com.paruh.maxmath.ui.plot
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -63,7 +64,8 @@ class PlotScreenStateTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("错误详情").assertExists()
-        compose.onNodeWithText("▼").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("error_expand_toggle")
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose.onNodeWithText("GLITCH-MARKER").assertExists()
     }

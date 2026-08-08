@@ -85,6 +85,16 @@ object ModeIcons {
         ),
     )
 
+    /**
+     * 步进器的减号。material-icons-core 只有 Add 没有 Remove（Remove 在
+     * material-icons-extended 里，那个包会给 APK 加几 MB），所以自绘一条。
+     * 尺寸刻意对齐 Material 的 Add 字形：横向 5→19，厚度 11→13。
+     *
+     * **不要放进 [all]** —— ModeIconsTest 断言 all.size == 7，那是首页模块图标集，
+     * 减号不属于它。
+     */
+    val Minus: ImageVector = icon("Minus", paths = listOf("M5,11 H19 V13 H5 Z"))
+
     val all: List<ImageVector> = listOf(Matrix, Equations, Polynomial, Vector, Quadratic, Calculus, Plot)
 
     private fun icon(

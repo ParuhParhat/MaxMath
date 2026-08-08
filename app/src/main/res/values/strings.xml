@@ -29,6 +29,13 @@
     <string name="copy_plain">复制文本</string>
     <string name="copied">已复制</string>
     <string name="error_detail">错误详情</string>
+    <string name="expand_details">展开详情</string>
+    <string name="collapse_details">收起详情</string>
+    <string name="copy_error">复制错误信息</string>
+    <string name="engine_warming_up">首次计算需启动引擎，请稍候</string>
+    <string name="result_image_saved">图像已生成</string>
+    <string name="decrease_value">减少%1$s</string>
+    <string name="increase_value">增加%1$s</string>
     <string name="advanced">高级模式（直接输入 Maxima 语法）</string>
 
     <string name="rows">行</string>
@@ -73,6 +80,8 @@
     <string name="vector_v">向量 v</string>
     <string name="vector_count">向量组</string>
     <string name="quad_variables">变量（默认 x1,x2,…）</string>
+    <string name="vectors_label">u₁ … uₙ</string>
+    <string name="quad_matrix_label">A = (aᵢⱼ)</string>
 
     <string name="plot_mode_2d">2D</string>
     <string name="plot_mode_3d">3D</string>
@@ -90,6 +99,7 @@
     <string name="save_png">保存 PNG</string>
     <string name="saved">已保存</string>
     <string name="coord_hint">点击图像查看坐标</string>
+    <string name="plot_preview">函数图像</string>
 
     <string name="engine_error">引擎未就绪：%1$s</string>
 

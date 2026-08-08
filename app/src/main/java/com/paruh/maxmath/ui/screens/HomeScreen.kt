@@ -6,12 +6,14 @@ import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,11 +36,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.paruh.maxmath.R
 import com.paruh.maxmath.ui.AppLanguage
 import com.paruh.maxmath.ui.AppLocale
 import com.paruh.maxmath.ui.ModeIcons
+import com.paruh.maxmath.ui.Routes
+import com.paruh.maxmath.ui.theme.Sizing
+import com.paruh.maxmath.ui.theme.Spacing
 
 private data class ModuleEntry(
     val route: String,
@@ -48,30 +52,35 @@ private data class ModuleEntry(
 )
 
 private val modules = listOf(
-    ModuleEntry("matrix", ModeIcons.Matrix, R.string.module_matrix, R.string.module_matrix_desc),
-    ModuleEntry("system", ModeIcons.Equations, R.string.module_system, R.string.module_system_desc),
-    ModuleEntry("polynomial", ModeIcons.Polynomial, R.string.module_polynomial, R.string.module_polynomial_desc),
-    ModuleEntry("vector", ModeIcons.Vector, R.string.module_vector, R.string.module_vector_desc),
-    ModuleEntry("quadratic", ModeIcons.Quadratic, R.string.module_quadratic, R.string.module_quadratic_desc),
-    ModuleEntry("calculus", ModeIcons.Calculus, R.string.module_calculus, R.string.module_calculus_desc),
-    ModuleEntry("plot", ModeIcons.Plot, R.string.module_plot, R.string.module_plot_desc),
+    ModuleEntry(Routes.MATRIX, ModeIcons.Matrix, R.string.module_matrix, R.string.module_matrix_desc),
+    ModuleEntry(Routes.SYSTEM, ModeIcons.Equations, R.string.module_system, R.string.module_system_desc),
+    ModuleEntry(Routes.POLYNOMIAL, ModeIcons.Polynomial, R.string.module_polynomial, R.string.module_polynomial_desc),
+    ModuleEntry(Routes.VECTOR, ModeIcons.Vector, R.string.module_vector, R.string.module_vector_desc),
+    ModuleEntry(Routes.QUADRATIC, ModeIcons.Quadratic, R.string.module_quadratic, R.string.module_quadratic_desc),
+    ModuleEntry(Routes.CALCULUS, ModeIcons.Calculus, R.string.module_calculus, R.string.module_calculus_desc),
+    ModuleEntry(Routes.PLOT, ModeIcons.Plot, R.string.module_plot, R.string.module_plot_desc),
 )
 
 @Composable
 fun HomeScreen(onNavigate: (String) -> Unit) {
     Scaffold { padding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+            // contentPadding 而不是 Modifier.padding：卡片这样能滚到系统栏
+            // 下面去，而不是提前一截停住。
+            contentPadding = PaddingValues(
+                start = Spacing.l,
+                end = Spacing.l,
+                top = padding.calculateTopPadding() + Spacing.l,
+                bottom = padding.calculateBottomPadding() + Spacing.l,
+            ),
+            verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp),
+                        .padding(bottom = Spacing.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -88,16 +97,18 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
             items(modules) { module ->
                 Card(onClick = { onNavigate(module.route) }, modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(Spacing.l),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             module.icon,
-                            contentDescription = stringResource(module.title),
-                            modifier = Modifier.width(40.dp).height(40.dp),
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            // 装饰性：旁边的标题文本已经念过一遍模块名，
+                            // 这里再给 description 会让读屏重复播报。
+                            contentDescription = null,
+                            modifier = Modifier.size(Sizing.moduleIcon),
+                            tint = MaterialTheme.colorScheme.primary,
                         )
-                        Spacer(Modifier.width(16.dp))
+                        Spacer(Modifier.width(Spacing.l))
                         Column {
                             Text(stringResource(module.title), style = MaterialTheme.typography.titleMedium)
                             Text(
@@ -109,7 +120,7 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
                     }
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            item { Spacer(Modifier.height(Spacing.xl)) }
         }
     }
 }
