@@ -110,8 +110,10 @@ class GlGestureMathTest {
             val y = base.yMin + base.height * t / 10.0
             val beforeX = norm(x, base.xMin, base.xMax) * moved.zoom + moved.panX
             val beforeY = norm(y, base.yMin, base.yMax) * moved.zoom + moved.panY
-            assertEquals(beforeX, norm(x, next.xMin, next.xMax), 1e-9)
-            assertEquals(beforeY, norm(y, next.yMin, next.yMax), 1e-9)
+            // panX/panY 是 Float，反解和正算走的是同一组数值，但 float32
+            // 存储误差约 2e-7，1e-9 的容差会让这个纯几何恒等式误报。
+            assertEquals(beforeX, norm(x, next.xMin, next.xMax), 1e-6)
+            assertEquals(beforeY, norm(y, next.yMin, next.yMax), 1e-6)
         }
     }
 }
