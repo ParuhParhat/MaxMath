@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!--
+      仅用于 Compose 接管之前的启动窗口。windowBackground 走
+      @color/window_background，深色下由 values-night 覆盖——原先硬写死白色，
+      深色模式冷启动会白闪一下。
+
+      不设 statusBarColor / navigationBarColor：targetSdk 36 强制 edge-to-edge，
+      这两项已废弃且被忽略，MainActivity 的 enableEdgeToEdge() 已覆盖旧版本。
+    -->
     <style name="Theme.MaxMath" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
 </resources>

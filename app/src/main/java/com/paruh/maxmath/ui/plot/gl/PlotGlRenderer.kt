@@ -5,6 +5,7 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.util.Log
 import com.paruh.maxmath.ui.plot.PlotRange
+import com.paruh.maxmath.ui.theme.GlPalette
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sqrt
@@ -29,6 +30,23 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
 
     @Volatile
     var state: GlViewState = GlViewState()
+
+    /**
+     * 跟随主题的配色。与 [state] 同样是 UI 线程写、GL 线程每帧读：
+     * FloatArray 的**内容**本身不是天然安全发布的，但 volatile 写
+     * [GlPalette] 引用建立了 happens-before 边，而这些数组构造后绝不修改。
+     */
+    @Volatile
+    var palette: GlPalette = GlPalette.Light
+
+    /**
+     * 截图期间的临时覆盖。导出的 PNG 恒为浅色，理由同
+     * [com.paruh.maxmath.ui.plot.Plot2DPainter.renderToBitmap]：否则深色模式下
+     * readPixels 会抓到深色帧缓冲，而 2D 那条路径仍然产出白底，同一个
+     * 「保存 PNG」会给出两种观感完全不同的文件。
+     */
+    @Volatile
+    var paletteOverride: GlPalette? = null
 
     private var program = 0
     private var axesProgram = 0
@@ -68,7 +86,8 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
         unused: javax.microedition.khronos.opengles.GL10?,
         config: javax.microedition.khronos.egl.EGLConfig?,
     ) {
-        GLES20.glClearColor(1f, 1f, 1f, 1f)
+        // glClearColor 挪到 onDrawFrame：底色要跟随主题，而 onSurfaceCreated
+        // 只在上下文创建时跑一次。
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -106,9 +125,13 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(unused: javax.microedition.khronos.opengles.GL10?) {
+        // 每帧读一次 volatile 并设一次状态，不分配。
+        val p = paletteOverride ?: palette
+        val bg = p.background
+        GLES20.glClearColor(bg[0], bg[1], bg[2], bg[3])
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         drawMesh()
-        drawOverlays()
+        drawOverlays(p)
         captureCallback?.let { cb ->
             captureCallback = null
             cb(readPixels())
@@ -209,7 +232,7 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
     }
 
-    private fun drawOverlays() {
+    private fun drawOverlays(palette: GlPalette) {
         if (axesProgram == 0) return
         val kind = state.kind
         val rotY = Mat4.rotationY(Math.toRadians(state.azimuthDeg.toDouble()).toFloat())
@@ -247,9 +270,9 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
                 mvpLoc, 1, false,
                 Mat4.identity().set(proj).multiply(view).multiply(model).m, 0,
             )
-            drawLines(posLoc, colorUniform[0], axisXBuf, 2, AXIS_X_COLOR)
-            drawLines(posLoc, colorUniform[0], axisYBuf, 2, AXIS_Y_COLOR)
-            drawLines(posLoc, colorUniform[0], axisZBuf, 2, AXIS_Z_COLOR)
+            drawLines(posLoc, colorUniform[0], axisXBuf, 2, palette.axisX)
+            drawLines(posLoc, colorUniform[0], axisYBuf, 2, palette.axisY)
+            drawLines(posLoc, colorUniform[0], axisZBuf, 2, palette.axisZ)
         } else {
             val currentRange = range ?: return
             // 热力图与等值线/边框都在 z=0：开启深度测试时后画的线会被
@@ -261,14 +284,14 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
                 mvpLoc, 1, false,
                 Mat4.identity().set(proj).multiply(view).multiply(contourFrameModel(state)).m, 0,
             )
-            drawLines(posLoc, colorUniform[0], frameBuf, 8, FRAME_COLOR)
+            drawLines(posLoc, colorUniform[0], frameBuf, 8, palette.frame)
             if (contourBuf != 0 && contourSize > 0) {
                 GLES20.glUniformMatrix4fv(
                     mvpLoc, 1, false,
                     Mat4.identity().set(proj).multiply(view)
                         .multiply(contourLineModel(state, currentRange)).m, 0,
                 )
-                drawLines(posLoc, colorUniform[0], contourBuf, contourSize, CONTOUR_COLOR)
+                drawLines(posLoc, colorUniform[0], contourBuf, contourSize, palette.contour)
             }
             GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         }
@@ -380,14 +403,12 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
 
     companion object {
 
-        /** 光照方向与各种线条颜色都是常量，不必每帧重新构造数组。 */
+        /**
+         * 光照方向是常量，不必每帧重新构造数组。
+         * 线条颜色已挪进 [GlPalette]（同样是构造一次的常量数组）。
+         */
         private val LIGHT_DIR = normalize(floatArrayOf(0.4f, 0.7f, 0.8f))
         private val IDENTITY_MAT3 = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
-        private val AXIS_X_COLOR = floatArrayOf(0.75f, 0.25f, 0.25f, 1f)
-        private val AXIS_Y_COLOR = floatArrayOf(0.25f, 0.65f, 0.25f, 1f)
-        private val AXIS_Z_COLOR = floatArrayOf(0.25f, 0.35f, 0.85f, 1f)
-        private val FRAME_COLOR = floatArrayOf(0.35f, 0.35f, 0.35f, 1f)
-        private val CONTOUR_COLOR = floatArrayOf(0.12f, 0.12f, 0.12f, 1f)
 
         private fun normalize(v: FloatArray): FloatArray {
             val len = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])

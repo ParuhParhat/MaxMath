@@ -1,7 +1,6 @@
 package com.paruh.maxmath.ui.plot.gl
 
 import android.graphics.Bitmap
-import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -12,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.paruh.maxmath.R
 import com.paruh.maxmath.ui.plot.PlotRange
+import com.paruh.maxmath.ui.theme.GlPalette
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -62,11 +62,26 @@ class PlotGlController {
         requestRender()
     }
 
-    /** 异步截取当前 GL 帧（回调在 GL 线程）。 */
+    fun setPalette(palette: GlPalette) {
+        renderer.palette = palette
+        requestRender()
+    }
+
+    /**
+     * 异步截取当前 GL 帧（回调在 GL 线程）。
+     *
+     * 截图前临时切成浅色配色，回调后立即还原并重绘：导出的 PNG 与 2D 那条
+     * 路径保持一致，都是浅色底；屏幕上的深色视图在下一帧就恢复。
+     */
     fun capture(onBitmap: (Bitmap) -> Unit) {
         val glView = view ?: return
         glView.queueEvent {
-            renderer.requestCapture(onBitmap)
+            renderer.paletteOverride = GlPalette.Light
+            renderer.requestCapture { bitmap ->
+                renderer.paletteOverride = null
+                onBitmap(bitmap)
+                glView.requestRender()
+            }
             glView.requestRender()
         }
     }
@@ -77,12 +92,21 @@ class PlotGlController {
 }
 
 @Composable
-fun PlotGlSurface(controller: PlotGlController, modifier: Modifier = Modifier) {
+fun PlotGlSurface(
+    controller: PlotGlController,
+    modifier: Modifier = Modifier,
+    palette: GlPalette = GlPalette.Light,
+) {
     val context = LocalContext.current
     val view = remember { GLSurfaceView(context).apply { controller.attach(this) } }
     LaunchedEffect(view) {
         view.onResume()
         controller.refresh()
+    }
+    // 首次组合时也会触发：这个 Surface 只在 glMesh 就绪后才进入组合树，
+    // 所以配色必须在这里推一次，不能只靠后续的主题切换。
+    LaunchedEffect(palette) {
+        controller.setPalette(palette)
     }
     DisposableEffect(view) {
         onDispose { view.onPause() }

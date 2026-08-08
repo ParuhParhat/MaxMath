@@ -28,6 +28,13 @@
     <string name="copy_plain">Copy text</string>
     <string name="copied">Copied</string>
     <string name="error_detail">Error details</string>
+    <string name="expand_details">Show details</string>
+    <string name="collapse_details">Hide details</string>
+    <string name="copy_error">Copy error</string>
+    <string name="engine_warming_up">Starting the engine, this may take a few seconds</string>
+    <string name="result_image_saved">Image generated</string>
+    <string name="decrease_value">Decrease %1$s</string>
+    <string name="increase_value">Increase %1$s</string>
     <string name="advanced">Advanced mode (raw Maxima syntax)</string>
 
     <string name="rows">Rows</string>
@@ -72,6 +79,8 @@
     <string name="vector_v">Vector v</string>
     <string name="vector_count">Vectors</string>
     <string name="quad_variables">Variables (default x1,x2,…)</string>
+    <string name="vectors_label">u₁ … uₙ</string>
+    <string name="quad_matrix_label">A = (aᵢⱼ)</string>
 
     <string name="plot_mode_2d">2D</string>
     <string name="plot_mode_3d">3D</string>
@@ -89,6 +98,7 @@
     <string name="save_png">Save PNG</string>
     <string name="saved">Saved</string>
     <string name="coord_hint">Tap image for coordinates</string>
+    <string name="plot_preview">Function plot</string>
 
     <string name="engine_error">Engine not ready: %1$s</string>
 

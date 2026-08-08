@@ -1,6 +1,7 @@
 package com.paruh.maxmath.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.runtime.CompositionLocalProvider
@@ -85,9 +86,13 @@ class SystemScreenStateTest {
         vm!!.showError("计算超时（120 秒）")
         compose.waitForIdle()
 
-        compose.onNodeWithText("▼").performClick()
+        // 展开控件从裸三角字形换成了带 testTag 的图标按钮：
+        // testTag 与语言无关，和 latex_view / language_menu_button 一致。
+        compose.onNodeWithTag("error_expand_toggle").performClick()
         compose.waitForIdle()
 
+        // 折叠时显示首行摘要、展开时显示完整正文，两者互斥，
+        // 所以这段文本无论何时都只对应一个节点。
         compose.onNodeWithText("计算超时（120 秒）").assertExists()
     }
 

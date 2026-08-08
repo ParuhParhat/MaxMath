@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.paruh.maxmath.R
+import com.paruh.maxmath.ui.theme.MathMonoStyle
 import ru.noties.jlatexmath.JLatexMathDrawable
 import ru.noties.jlatexmath.JLatexMathView
 
@@ -84,7 +85,8 @@ fun LatexResult(tex: String, plain: String?, modifier: Modifier = Modifier) {
         },
         onFailure = { e ->
             Log.w("LatexResult", "latex render failed: ${e.message}", e)
-            Text(plain ?: tex, style = MaterialTheme.typography.bodyLarge)
+            // 回退的是 Maxima 纯文本（ASCII 排版的矩阵），必须等宽才对得齐。
+            Text(plain ?: tex, style = MathMonoStyle)
             Text(
                 stringResource(R.string.error_latex_render_failed, e.message ?: ""),
                 style = MaterialTheme.typography.bodySmall,

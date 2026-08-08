@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import com.paruh.maxmath.engine.PlotAnnotations
 import com.paruh.maxmath.parser.Evaluator
 import com.paruh.maxmath.parser.Expr
+import com.paruh.maxmath.ui.theme.PlotPalette
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
@@ -25,28 +26,13 @@ import kotlin.math.pow
  *
  * 拖动/缩放期间 [draw] 每帧都会被调用，因此画笔、路径、采样缓冲与刻度
  * 标签全部复用：这些对象原先都是每帧新建，是手势掉帧的主要来源。
+ * 配色也走同一套复用逻辑（见 [applyPalette]），跟随主题不会带来每帧分配。
  *
  * 复用状态非线程安全——[draw] 与 [renderToBitmap] 都只在主线程调用。
  */
 object Plot2DPainter {
 
     private const val SAMPLE_COUNT = 800
-
-    private val CURVE_COLORS = listOf(
-        Color(0xFF1F77B4),
-        Color(0xFFFF7F0E),
-        Color(0xFF2CA02C),
-        Color(0xFFD62728),
-        Color(0xFF9467BD),
-        Color(0xFF8C564B),
-        Color(0xFFE377C2),
-        Color(0xFF7F7F7F),
-        Color(0xFFBCBD22),
-        Color(0xFF17BECF),
-    )
-
-    private val ZERO_COLOR = Color(0xFFD62728)
-    private val EXTREMA_COLOR = Color(0xFF2CA02C)
 
     private val bgPaint = Paint().apply { color = Color.White }
     private val gridPaint = Paint().apply { color = Color(0xFFE0E0E0) }
@@ -69,6 +55,24 @@ object Plot2DPainter {
     private val xTicks = TickCache()
     private val yTicks = TickCache()
 
+    /**
+     * 上一次应用过的调色板。用引用相等做门禁：调色板只在主题切换或导出时变，
+     * 稳态下每帧一次 setter 都不会执行。[PlotPalette.Light]/[PlotPalette.Dark]
+     * 都是单例，引用比较成立。
+     *
+     * 与画笔、路径同属主线程独占的复用状态。
+     */
+    private var appliedPalette: PlotPalette? = null
+
+    private fun applyPalette(palette: PlotPalette) {
+        if (appliedPalette === palette) return
+        bgPaint.color = palette.background
+        gridPaint.color = palette.grid
+        axisPaint.color = palette.axis
+        borderPaint.color = palette.border
+        appliedPalette = palette
+    }
+
     fun draw(
         canvas: Canvas,
         size: Size,
@@ -76,8 +80,10 @@ object Plot2DPainter {
         expressions: List<Expr>,
         annotations: PlotAnnotations?,
         textSizePx: Float,
+        palette: PlotPalette = PlotPalette.Light,
     ) {
         if (size.width <= 0f || size.height <= 0f) return
+        applyPalette(palette)
         val w = range.width
         val h = range.height
         if (w <= 0.0 || h <= 0.0) return
@@ -108,7 +114,7 @@ object Plot2DPainter {
         val maxJump = h * 50.0
         val vars = HashMap<String, Double>()
         expressions.forEachIndexed { index, expr ->
-            curvePaint.color = CURVE_COLORS[index % CURVE_COLORS.size]
+            curvePaint.color = palette.curve(index)
             CurveSampler.sampleInto(
                 samples,
                 { x ->
@@ -134,14 +140,14 @@ object Plot2DPainter {
         }
 
         annotations?.let { ann ->
-            markerPaint.color = ZERO_COLOR
+            markerPaint.color = palette.zero
             ann.zeros.forEach { x ->
                 if (x in range.xMin..range.xMax) {
                     canvas.drawCircle(Offset(sx(x), sy(0.0)), 4f, markerPaint)
-                    drawLabel(canvas, "(${fmt(x)}, 0)", sx(x), sy(0.0) - 6f, textSizePx, ZERO_COLOR)
+                    drawLabel(canvas, "(${fmt(x)}, 0)", sx(x), sy(0.0) - 6f, textSizePx, palette.zeroArgb)
                 }
             }
-            markerPaint.color = EXTREMA_COLOR
+            markerPaint.color = palette.extrema
             ann.extrema.forEach { (x, y) ->
                 if (x in range.xMin..range.xMax && y in range.yMin..range.yMax) {
                     val cx = sx(x)
@@ -159,16 +165,29 @@ object Plot2DPainter {
                         cx,
                         cy - 10f,
                         textSizePx,
-                        EXTREMA_COLOR,
+                        palette.extremaArgb,
                     )
                 }
             }
         }
 
-        drawTickLabels(canvas, size, range, textSizePx)
+        drawTickLabels(canvas, size, range, textSizePx, palette)
         canvas.drawRect(Rect(0f, 0f, size.width, size.height), borderPaint)
     }
 
+    /**
+     * 离屏渲染高清 PNG（保存/分享用）。
+     *
+     * [palette] 默认**恒为浅色**，即使界面处于深色模式：
+     * 1. 导出的文件会进相册、会通过 ACTION_SEND 发到聊天和文档里，深色底板在
+     *    那些场景里看起来像渲染出错；
+     * 2. 另一条 2D 保存路径直接复制引擎用 matplotlib 渲染的白底 PNG，实时路径
+     *    若跟随主题，同一个「保存 PNG」会因为用户有没有拖动过而产出两种观感
+     *    完全不同的文件；
+     * 3. 不透明浅色底打印出来才是对的。
+     *
+     * 3D/等高线的截图路径（PlotGlController.capture）出于同样理由临时切浅色。
+     */
     fun renderToBitmap(
         width: Int,
         height: Int,
@@ -176,10 +195,19 @@ object Plot2DPainter {
         expressions: List<Expr>,
         annotations: PlotAnnotations?,
         textSizePx: Float = 12f,
+        palette: PlotPalette = PlotPalette.Light,
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(android.graphics.Canvas(bitmap))
-        draw(canvas, Size(width.toFloat(), height.toFloat()), range, expressions, annotations, textSizePx)
+        draw(
+            canvas,
+            Size(width.toFloat(), height.toFloat()),
+            range,
+            expressions,
+            annotations,
+            textSizePx,
+            palette,
+        )
         return bitmap
     }
 
@@ -235,8 +263,9 @@ object Plot2DPainter {
         size: Size,
         range: PlotRange,
         textSizePx: Float,
+        palette: PlotPalette,
     ) {
-        textPaint.color = android.graphics.Color.rgb(90, 90, 90)
+        textPaint.color = palette.tickLabelArgb
         textPaint.textSize = textSizePx
         val native = canvas.nativeCanvas
         for (i in 0 until xTicks.count) {
@@ -250,20 +279,16 @@ object Plot2DPainter {
         }
     }
 
+    /** @param colorArgb 预先算好的 ARGB int：Paint 只吃 int，别在这里现算。 */
     private fun drawLabel(
         canvas: Canvas,
         text: String,
         x: Float,
         y: Float,
         textSizePx: Float,
-        color: Color,
+        colorArgb: Int,
     ) {
-        textPaint.color = android.graphics.Color.argb(
-            255,
-            (color.red * 255).toInt(),
-            (color.green * 255).toInt(),
-            (color.blue * 255).toInt(),
-        )
+        textPaint.color = colorArgb
         textPaint.textSize = textSizePx
         canvas.nativeCanvas.drawText(text, x - textPaint.measureText(text) / 2f, y, textPaint)
     }

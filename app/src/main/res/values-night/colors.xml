@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与 MaxMathDarkColors.surface 一致。 -->
+    <color name="window_background">#101416</color>
+</resources>
