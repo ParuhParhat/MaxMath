@@ -9,15 +9,15 @@
   <a href="README.zh-CN.md"><strong>简体中文</strong></a>
 </p>
 
-[Download MaxMath 1.1.0 APK](https://github.com/yueye6811/MaxMath/releases/download/v1.1.0/MaxMath-v1.1.0-arm64-v8a.apk)
-· [Release notes](https://github.com/yueye6811/MaxMath/releases/tag/v1.1.0)
+[Download MaxMath 1.1.1 APK](https://github.com/yueye6811/MaxMath/releases/download/v1.1.1/MaxMath-v1.1.1-arm64-v8a.apk)
+· [Release notes](https://github.com/yueye6811/MaxMath/releases/tag/v1.1.1)
 
 MaxMath is an offline Android app for higher-algebra computation and interactive
 plotting, powered by GNU Maxima. Its interface is built with Kotlin and Jetpack
 Compose, mathematical input is handled by a pure Kotlin parser, and complex
 symbolic computations run in a separate engine process.
 
-> Current release: 1.1.0. Minimum supported version: Android 8.0 (API 26).
+> Current release: 1.1.1. Minimum supported version: Android 8.0 (API 26).
 > The native computation engine currently provides an `arm64-v8a` build
 > workflow only.
 
@@ -29,7 +29,8 @@ symbolic computations run in a separate engine process.
 - Vector spaces: inner product, norm, and Gram-Schmidt orthogonalization
 - Quadratic forms: expansion, eigenvalues, and signature
 - Calculus: limits, derivatives of arbitrary order, and definite or indefinite integrals
-- Plotting: touch-enabled 2D multi-function plots, 3D surfaces, and contour plots
+- Plotting: touch-enabled 2D multi-function plots, 3D surfaces, and contour plots,
+  all with axis ticks and numeric labels
 - Input: implicit multiplication, radicals, fractions, common functions, π/e, and natural equation syntax
 - Output: offline LaTeX rendering, copyable text, and PNG saving or sharing
 - Localization: Chinese, English, or the system language

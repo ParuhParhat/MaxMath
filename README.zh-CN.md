@@ -9,14 +9,14 @@
   <strong>简体中文</strong>
 </p>
 
-[下载 MaxMath 1.1.0 APK](https://github.com/yueye6811/MaxMath/releases/download/v1.1.0/MaxMath-v1.1.0-arm64-v8a.apk)
-· [发布说明](https://github.com/yueye6811/MaxMath/releases/tag/v1.1.0)
+[下载 MaxMath 1.1.1 APK](https://github.com/yueye6811/MaxMath/releases/download/v1.1.1/MaxMath-v1.1.1-arm64-v8a.apk)
+· [发布说明](https://github.com/yueye6811/MaxMath/releases/tag/v1.1.1)
 
 基于 GNU Maxima 的离线 Android 高等代数计算与交互式绘图应用。界面使用
 Kotlin 与 Jetpack Compose，数学输入由纯 Kotlin 解析器处理，复杂符号计算在独立
 引擎进程中执行。
 
-> 当前版本 1.1.0；最低系统 Android 8.0（API 26）；原生计算引擎目前仅提供
+> 当前版本 1.1.1；最低系统 Android 8.0（API 26）；原生计算引擎目前仅提供
 > `arm64-v8a` 构建流程。
 
 ## 功能
@@ -27,7 +27,7 @@ Kotlin 与 Jetpack Compose，数学输入由纯 Kotlin 解析器处理，复杂�
 - 向量空间：内积、范数、Gram-Schmidt 正交化
 - 二次型：展开、特征值与符号差
 - 微积分：极限、任意阶导数、定积分与不定积分
-- 绘图：2D 多函数图像、3D 曲面和等高线，支持触控交互
+- 绘图：2D 多函数图像、3D 曲面和等高线，带坐标轴刻度与数值标签，支持触控交互
 - 输入：隐式乘法、根号、分数、常用函数、π/e 与自然写法方程组
 - 输出：离线 LaTeX 渲染，可复制文本，并可保存或分享 PNG
 - 本地化：中文、English、跟随系统

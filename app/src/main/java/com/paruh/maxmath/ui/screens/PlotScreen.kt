@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -76,6 +77,7 @@ import com.paruh.maxmath.ui.plot.PlotViewModel
 import com.paruh.maxmath.ui.plot.gl.GlPlotKind
 import com.paruh.maxmath.ui.plot.gl.GlViewState
 import com.paruh.maxmath.ui.plot.gl.PlotGlController
+import com.paruh.maxmath.ui.plot.gl.PlotGlMesh
 import com.paruh.maxmath.ui.plot.gl.PlotGlSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -117,6 +119,8 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
     var live2D by remember { mutableStateOf(false) }
     var viewport by remember { mutableStateOf<PlotRange?>(null) }
     var glState by remember { mutableStateOf(GlViewState()) }
+    // 当前曲面网格密度。记着它，旋转（不改缩放）才不会白白重建一次网格。
+    var glGrid by remember { mutableIntStateOf(PlotGlMesh.DEFAULT_GRID) }
     val glController = remember { PlotGlController() }
 
     val currentViewport by rememberUpdatedState(viewport)
@@ -176,6 +180,7 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
         offset = Offset.Zero
         live2D = false
         touchCoord = null
+        glGrid = PlotGlMesh.DEFAULT_GRID
         glState = when (mode) {
             PlotKind.PLOT_3D -> GlViewState(
                 kind = GlPlotKind.SURFACE,
@@ -332,17 +337,40 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
                         do {
                             val event = awaitPointerEvent()
                         } while (event.changes.any { it.pressed })
-                        if (mode == PlotKind.PLOT_2D) {
-                            val base = currentViewport ?: return@awaitEachGesture
-                            viewport = PlotGestureMath.transform(
-                                base,
-                                currentScale,
-                                currentOffset,
-                                imgW,
-                                imgH,
-                            )
-                            scale = 1f
-                            offset = Offset.Zero
+                        // 松手时把手势结果并进数据范围并重新采样。三种模式的
+                        // 共同点是：拖动过程中只做变换（便宜），停下来才按新的
+                        // 可见区域重新算一遍（准确）。
+                        val base = currentViewport ?: return@awaitEachGesture
+                        when (mode) {
+                            PlotKind.PLOT_2D -> {
+                                viewport = PlotGestureMath.transform(
+                                    base,
+                                    currentScale,
+                                    currentOffset,
+                                    imgW,
+                                    imgH,
+                                )
+                                scale = 1f
+                                offset = Offset.Zero
+                            }
+                            PlotKind.CONTOUR -> {
+                                // 平移/缩放改的是可见的数据区间，按它重新采样，
+                                // 拖出原范围也能看到真正的函数值而不是空白。
+                                val next = GlGestureMath.contourRange(base, glState)
+                                glState = GlGestureMath.resetView(glState)
+                                glController.setState(glState)
+                                glGrid = PlotGlMesh.DEFAULT_GRID
+                                vm.resample(next, glGrid)
+                            }
+                            PlotKind.PLOT_3D -> {
+                                // 曲面拖动是旋转，范围不变；只有缩放需要更密的
+                                // 网格。密度没变就什么都不做——旋转不该触发重建。
+                                val grid = PlotGlMesh.gridFor(glState.zoom)
+                                if (grid != glGrid) {
+                                    glGrid = grid
+                                    vm.resample(base, grid)
+                                }
+                            }
                         }
                     }
                 }

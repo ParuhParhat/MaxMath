@@ -174,7 +174,12 @@ class MathParser(input: String) {
     }
 
     companion object {
-        private val FUNCTION_NAMES = setOf(
+        /**
+         * 解析器认得的函数名。设为 internal 是给 CompiledExprTest 用的：
+         * 它要遍历这个集合，确认每个名字在 MathFunctions 里都有实现。
+         * 测试自己抄一份的话，新加的函数永远不会被扫到，那条断言就废了。
+         */
+        internal val FUNCTION_NAMES = setOf(
             "sin", "cos", "tan", "cot", "sec", "csc",
             "asin", "acos", "atan", "acot", "asec", "acsc",
             "sinh", "cosh", "tanh", "coth", "sech", "csch",

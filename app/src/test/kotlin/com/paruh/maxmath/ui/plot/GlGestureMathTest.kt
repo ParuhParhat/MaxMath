@@ -58,4 +58,62 @@ class GlGestureMathTest {
         assertEquals(8f, GlGestureMath.applyContour(state, Offset.Zero, 100f, 100f, 100f).zoom, 1e-4f)
         assertEquals(0.5f, GlGestureMath.applyContour(state, Offset.Zero, 0.01f, 100f, 100f).zoom, 1e-4f)
     }
+
+    @Test
+    fun `contour range is identity when the view was never moved`() {
+        val base = PlotRange(-5.0, 5.0, -2.0, 6.0)
+        val next = GlGestureMath.contourRange(base, GlViewState(kind = GlPlotKind.CONTOUR))
+        assertEquals(base.xMin, next.xMin, 1e-9)
+        assertEquals(base.xMax, next.xMax, 1e-9)
+        assertEquals(base.yMin, next.yMin, 1e-9)
+        assertEquals(base.yMax, next.yMax, 1e-9)
+    }
+
+    @Test
+    fun `contour zoom narrows the range around the centre`() {
+        val base = PlotRange(-4.0, 4.0, -4.0, 4.0)
+        val next = GlGestureMath.contourRange(base, GlViewState(kind = GlPlotKind.CONTOUR, zoom = 2f))
+        assertEquals("放大两倍应只剩一半宽度", 4.0, next.xMax - next.xMin, 1e-9)
+        assertEquals(0.0, next.centerX, 1e-9)
+        assertEquals(0.0, next.centerY, 1e-9)
+    }
+
+    @Test
+    fun `contour pan shifts the range without resizing it`() {
+        val base = PlotRange(-4.0, 4.0, -4.0, 4.0)
+        // 向右拖 = panX 变正 = 看到的是更小的 x
+        val next = GlGestureMath.contourRange(
+            base,
+            GlViewState(kind = GlPlotKind.CONTOUR, panX = 0.5f),
+        )
+        assertEquals(8.0, next.xMax - next.xMin, 1e-9)
+        assertEquals(-2.0, next.centerX, 1e-9)
+    }
+
+    /**
+     * 松手那一刻画面不能跳：重采样前后，同一个数据点必须落在同一个位置。
+     * 手势期间的位置是 `n * zoom + pan`；重采样并把视图归位后是新范围下的 n。
+     */
+    @Test
+    fun `rebaking the range and resetting the view keeps points put`() {
+        val base = PlotRange(-5.0, 5.0, -2.0, 6.0)
+        val moved = GlViewState(kind = GlPlotKind.CONTOUR, panX = -0.8f, panY = 0.35f, zoom = 3f)
+        val next = GlGestureMath.contourRange(base, moved)
+        val reset = GlGestureMath.resetView(moved)
+        assertEquals(0f, reset.panX, 0f)
+        assertEquals(0f, reset.panY, 0f)
+        assertEquals(1f, reset.zoom, 0f)
+
+        fun norm(v: Double, min: Double, max: Double) = 2.0 * (v - (min + max) / 2.0) / (max - min)
+        for (t in 0..10) {
+            val x = base.xMin + base.width * t / 10.0
+            val y = base.yMin + base.height * t / 10.0
+            val beforeX = norm(x, base.xMin, base.xMax) * moved.zoom + moved.panX
+            val beforeY = norm(y, base.yMin, base.yMax) * moved.zoom + moved.panY
+            // panX/panY 是 Float，反解和正算走的是同一组数值，但 float32
+            // 存储误差约 2e-7，1e-9 的容差会让这个纯几何恒等式误报。
+            assertEquals(beforeX, norm(x, next.xMin, next.xMax), 1e-6)
+            assertEquals(beforeY, norm(y, next.yMin, next.yMax), 1e-6)
+        }
+    }
 }

@@ -8,6 +8,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.paruh.maxmath.R
 import com.paruh.maxmath.ui.plot.PlotRange
@@ -68,6 +70,15 @@ class PlotGlController {
     }
 
     /**
+     * 坐标轴数值标签的字号（像素）。渲染器不认识屏幕密度，只能由界面层
+     * 把 sp 换算好推下来；变了会触发字形图集与标签顶点重建。
+     */
+    fun setLabelTextSize(px: Float) {
+        renderer.labelTextPx = px
+        requestRender()
+    }
+
+    /**
      * 异步截取当前 GL 帧（回调在 GL 线程）。
      *
      * 截图前临时切成浅色配色，回调后立即还原并重绘：导出的 PNG 与 2D 那条
@@ -98,10 +109,16 @@ fun PlotGlSurface(
     palette: GlPalette = GlPalette.Light,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val view = remember { GLSurfaceView(context).apply { controller.attach(this) } }
+    // 与 2D 画布的刻度标签同一个字号（Plot2DPainter 用 10.sp）。
+    val labelPx = with(density) { 10.sp.toPx() }
     LaunchedEffect(view) {
         view.onResume()
         controller.refresh()
+    }
+    LaunchedEffect(labelPx) {
+        controller.setLabelTextSize(labelPx)
     }
     // 首次组合时也会触发：这个 Surface 只在 glMesh 就绪后才进入组合树，
     // 所以配色必须在这里推一次，不能只靠后续的主题切换。

@@ -25,6 +25,11 @@ data class GlViewState(
 /**
  * OpenGL ES 2.0 渲染器：绘制 3D 曲面（逐顶点光照）与等高线热力图
  * （等值线覆盖）。渲染只在手势状态/网格变化时触发（RENDERMODE_WHEN_DIRTY）。
+ *
+ * 手势期间每一帧都会走一遍这里，所以 [onDrawFrame] 这条路径上**不分配**：
+ * 所有矩阵都是构造一次的字段，逐帧原地重写（见 [Mat4]）。相机（旋转、视图、
+ * 投影）每帧只算一次，曲面与坐标轴共用——原先两边各算一遍，且各自读一次
+ * [state]，手势正好落在两者之间时还会画出网格与坐标轴对不上的一帧。
  */
 internal class PlotGlRenderer : GLSurfaceView.Renderer {
 
@@ -62,10 +67,32 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
     private var contourBuf = 0
     private var contourSize = 0
 
+    /**
+     * 标签字号（像素）。由 [com.paruh.maxmath.ui.plot.gl.PlotGlController] 按
+     * 屏幕密度推下来；变了就要重建图集与标签顶点，因为字形度量变了。
+     */
+    @Volatile
+    var labelTextPx: Float = DEFAULT_LABEL_PX
+
     private var axisXBuf = 0
     private var axisYBuf = 0
     private var axisZBuf = 0
     private var frameBuf = 0
+    private var axisXCount = 0
+    private var axisYCount = 0
+    private var axisZCount = 0
+    private var frameCount = 0
+
+    private var labelBuf = 0
+    private var labelVertexCount = 0
+    private var atlas: GlyphAtlas? = null
+
+    /** 图集当前是按哪个字号建的；-1 表示还没建过（见 [ensureAtlas]）。 */
+    private var atlasTextPx = -1f
+
+    /** 坐标轴几何随网格、范围与模式变化，任一变了就重建。 */
+    private var axesKind: GlPlotKind? = null
+    private var axesDirty = true
 
     private var captureCallback: ((Bitmap) -> Unit)? = null
 
@@ -81,6 +108,37 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
     // glGetUniformLocation/glGetAttribLocation，那是同步的驱动查询。
     private val axesMvpUniform = intArrayOf(0)
     private val axesPosAttr = intArrayOf(0)
+    private var labelProgram = 0
+    private val labelAnchorAttr = intArrayOf(0)
+    private val labelOffsetAttr = intArrayOf(0)
+    private val labelUvAttr = intArrayOf(0)
+    private val labelMvpUniform = intArrayOf(0)
+    private val labelViewportUniform = intArrayOf(0)
+    private val labelColorUniform = intArrayOf(0)
+    private val labelTexUniform = intArrayOf(0)
+
+    // 逐帧复用的矩阵，只属于 GL 线程。
+    private val rotYM = Mat4.identity()
+    private val rotXM = Mat4.identity()
+    private val rotM = Mat4.identity()
+    private val viewM = Mat4.identity()
+    private val projM = Mat4.identity()
+    private val modelM = Mat4.identity()
+    private val mvpM = Mat4.identity()
+    private val normalizeM = Mat4.identity()
+    private val normalMat = FloatArray(9)
+    private val deleteIds = IntArray(5)
+
+    /** [projM] 只跟 kind 与宽高比有关，变了才重算。 */
+    private var projKind: GlPlotKind? = null
+    private var projWidth = 0
+    private var projHeight = 0
+
+    /**
+     * 曲面的视场角随 zoom 变，投影矩阵因此也要跟着重算。
+     * 忘了把 zoom 放进缓存键的话，捏合会完全没有反应。
+     */
+    private var projZoom = 0f
 
     override fun onSurfaceCreated(
         unused: javax.microedition.khronos.opengles.GL10?,
@@ -89,7 +147,9 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
         // glClearColor 挪到 onDrawFrame：底色要跟随主题，而 onSurfaceCreated
         // 只在上下文创建时跑一次。
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glEnable(GLES20.GL_BLEND)
+        // 混合方程一次设好，但**不**在这里开启：唯一需要它的是等高线热力图
+        // （非有限单元的 alpha 为 0），曲面与所有线条的 alpha 恒为 1，
+        // 全程开着只是让整屏不透明像素白白走一遍混合。见 drawMesh。
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         program = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER)
         axesProgram = compileProgram(AXES_VERTEX_SHADER, AXES_FRAGMENT_SHADER)
@@ -107,10 +167,23 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
             axesMvpUniform[0] = GLES20.glGetUniformLocation(axesProgram, "uMvp")
             axesPosAttr[0] = GLES20.glGetAttribLocation(axesProgram, "aPos")
         }
-        axisXBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, AXIS_X)
-        axisYBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, AXIS_Y)
-        axisZBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, AXIS_Z)
-        frameBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, CONTOUR_FRAME)
+        labelProgram = compileProgram(LABEL_VERTEX_SHADER, LABEL_FRAGMENT_SHADER)
+        if (labelProgram != 0) {
+            labelAnchorAttr[0] = GLES20.glGetAttribLocation(labelProgram, "aAnchor")
+            labelOffsetAttr[0] = GLES20.glGetAttribLocation(labelProgram, "aOffset")
+            labelUvAttr[0] = GLES20.glGetAttribLocation(labelProgram, "aUv")
+            labelMvpUniform[0] = GLES20.glGetUniformLocation(labelProgram, "uMvp")
+            labelViewportUniform[0] = GLES20.glGetUniformLocation(labelProgram, "uViewport")
+            labelColorUniform[0] = GLES20.glGetUniformLocation(labelProgram, "uColor")
+            labelTexUniform[0] = GLES20.glGetUniformLocation(labelProgram, "uTex")
+        }
+        // 上下文重建后纹理与缓冲名全部作废。这里**只清账、不删除**：
+        // 旧名字在新上下文里可能已经被重新分配出去，对它调 glDelete*
+        // 会删掉刚建好的别人的对象。同理 atlas 直接丢弃而不 release。
+        atlas = null
+        atlasTextPx = -1f
+        forgetAxisBuffers()
+        axesDirty = true
         uploadMesh(mesh, range)
     }
 
@@ -125,13 +198,18 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(unused: javax.microedition.khronos.opengles.GL10?) {
-        // 每帧读一次 volatile 并设一次状态，不分配。
+        // 每帧各读一次 volatile：曲面与覆盖层必须看到同一个状态。
         val p = paletteOverride ?: palette
+        val current = state
         val bg = p.background
         GLES20.glClearColor(bg[0], bg[1], bg[2], bg[3])
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        drawMesh()
-        drawOverlays(p)
+        ensureAtlas()
+        ensureAxes(current.kind)
+        updateCamera(current)
+        drawMesh(current)
+        drawOverlays(current, p)
+        drawLabels(current, p)
         captureCallback?.let { cb ->
             captureCallback = null
             cb(readPixels())
@@ -142,6 +220,8 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
     fun uploadMesh(newMesh: GlMesh?, newRange: PlotRange?) {
         mesh = newMesh
         range = newRange
+        // 坐标轴刻度是按数据范围算的，网格换了就得跟着换。
+        axesDirty = true
         deleteBuffers()
         if (newMesh == null || newRange == null) return
         positionBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, newMesh.positions)
@@ -157,64 +237,123 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
         captureCallback = callback
     }
 
-    private fun drawMesh() {
+    /**
+     * 字号变了就重建图集：字形度量变了，标签顶点也得跟着重算。
+     *
+     * 门禁只看字号、不看 [atlas] 是否为 null：纹理创建失败时 atlas 就是 null，
+     * 拿它当条件会让每一帧都重新画一张位图再失败一次。失败就是失败，
+     * 这个字号下不再重试，标签静默缺席。
+     */
+    private fun ensureAtlas() {
+        val wanted = labelTextPx
+        if (wanted == atlasTextPx) return
+        atlas?.release()
+        atlas = GlyphAtlas.create(wanted)
+        atlasTextPx = wanted
+        axesDirty = true
+    }
+
+    /**
+     * 重建坐标轴与标签的缓冲。只在网格/范围/模式/字号变化时跑——
+     * [PlotGlAxes.build] 会分配，绝不能进逐帧路径。
+     */
+    private fun ensureAxes(kind: GlPlotKind) {
+        if (!axesDirty && kind == axesKind) return
+        axesDirty = false
+        axesKind = kind
+        deleteAxisBuffers()
+
+        val current = mesh ?: return
+        val currentRange = range ?: return
+        val axes = PlotGlAxes.build(currentRange, current.zMin, current.zMax, kind)
+        axisXBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, axes.axisX)
+        axisYBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, axes.axisY)
+        axisZBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, axes.axisZ)
+        frameBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, axes.frame)
+        axisXCount = axes.axisX.size / 3
+        axisYCount = axes.axisY.size / 3
+        axisZCount = axes.axisZ.size / 3
+        frameCount = axes.frame.size / 3
+
+        val glyphs = atlas
+        if (glyphs != null) {
+            val vertices = glyphs.metrics.buildVertices(axes.labels)
+            labelBuf = createBuffer(GLES20.GL_ARRAY_BUFFER, vertices)
+            labelVertexCount = vertices.size / GlyphMetrics.FLOATS_PER_VERTEX
+        }
+    }
+
+    /** 相机每帧只算一次，[drawMesh]、[drawOverlays] 与 [drawLabels] 共用结果。 */
+    private fun updateCamera(s: GlViewState) {
+        val kind = s.kind
+        // 等高线是正交投影，与 zoom 无关：键里固定填 1，免得捏合时白重算。
+        val zoomKey = if (kind == GlPlotKind.SURFACE) s.zoom.coerceAtLeast(PlotGlCamera.MIN_ZOOM) else 1f
+        if (kind != projKind || width != projWidth || height != projHeight || zoomKey != projZoom) {
+            val aspect = width.toFloat() / height
+            if (kind == GlPlotKind.SURFACE) {
+                projM.setPerspective(
+                    PlotGlCamera.fovForZoom(zoomKey),
+                    aspect,
+                    PlotGlCamera.NEAR_PLANE,
+                    PlotGlCamera.FAR_PLANE,
+                )
+            } else {
+                projM.setOrtho(-aspect, aspect, -1f, 1f, -1f, 1f)
+            }
+            projKind = kind
+            projWidth = width
+            projHeight = height
+            projZoom = zoomKey
+        }
+        if (kind == GlPlotKind.SURFACE) {
+            rotYM.setRotationY(Math.toRadians(s.azimuthDeg.toDouble()).toFloat())
+            rotXM.setRotationX(Math.toRadians(s.elevationDeg.toDouble()).toFloat())
+            // 相机不动。推近相机来缩放会让盒子最近的角穿过近平面被切掉。
+            viewM.setLookAt(0f, 0f, PlotGlCamera.EYE_DISTANCE, 0f, 0f, 0f, 0f, 1f, 0f)
+        } else {
+            viewM.setIdentity()
+        }
+    }
+
+    private fun drawMesh(s: GlViewState) {
         val current = mesh ?: return
         val currentRange = range ?: return
         if (program == 0 || positionBuf == 0 || current.indices.isEmpty()) return
 
-        val kind = state.kind
-        val rotY = Mat4.rotationY(Math.toRadians(state.azimuthDeg.toDouble()).toFloat())
-        val rotX = Mat4.rotationX(Math.toRadians(state.elevationDeg.toDouble()).toFloat())
-        val zoom = state.zoom
-        val normalize = surfaceNormalize(currentRange, current.zMin, current.zMax)
-
-        val model: Mat4
-        val proj: Mat4
-        val view: Mat4
-        if (kind == GlPlotKind.SURFACE) {
-            model = Mat4.identity()
-                .translate(state.panX, state.panY, 0f)
-                .multiply(rotY)
-                .multiply(rotX)
-                .scale(zoom)
-                .multiply(normalize)
-            view = Mat4.lookAt(0f, 0f, 4f / zoom, 0f, 0f, 0f, 0f, 1f, 0f)
-            proj = Mat4.perspective(Math.toRadians(45.0).toFloat(), width.toFloat() / height, 0.1f, 100f)
+        val shaded = s.kind == GlPlotKind.SURFACE
+        if (shaded) {
+            PlotGlModels.surfaceNormalizeInto(normalizeM, currentRange, current.zMin, current.zMax)
+            // 没有 scale(zoom)：曲面的缩放由视场角承担，见 updateCamera。
+            modelM.setIdentity()
+                .translate(s.panX, s.panY, 0f)
+                .multiply(rotYM)
+                .multiply(rotXM)
+                .multiply(normalizeM)
         } else {
-            model = contourLineModel(state, currentRange)
-            view = Mat4.identity()
-            proj = Mat4.ortho(
-                -width.toFloat() / height,
-                width.toFloat() / height,
-                -1f,
-                1f,
-                -1f,
-                1f,
-            )
+            PlotGlModels.contourLineModelInto(modelM, s, currentRange)
         }
 
-        val mvp = Mat4.identity().set(proj).multiply(view).multiply(model)
         GLES20.glUseProgram(program)
-        GLES20.glUniformMatrix4fv(mvpUniform[0], 1, false, mvp.m, 0)
+        GLES20.glUniformMatrix4fv(mvpUniform[0], 1, false, mvp(modelM), 0)
         // 法线矩阵 = (R * S)^(-T) = R * S^(-1)：每列（即 S^(-1) 的第 j 个对角元）
         // 修正非均匀归一化缩放（2/ex、2/ey、2/ez），否则光照会偏斜。
-        val normalMat = if (kind == GlPlotKind.SURFACE) {
+        if (shaded) {
             val ex = (currentRange.xMax - currentRange.xMin).toFloat().coerceAtLeast(1e-6f)
             val ey = (currentRange.yMax - currentRange.yMin).toFloat().coerceAtLeast(1e-6f)
             val ez = (current.zMax - current.zMin).coerceAtLeast(1e-6f)
-            val rot = Mat4.identity().multiply(rotY).multiply(rotX)
-            Mat4.normalMatrix(rot, ex / 2f, ey / 2f, ez / 2f)
+            rotM.set(rotYM).multiply(rotXM)
+            Mat4.normalMatrixInto(normalMat, rotM, ex / 2f, ey / 2f, ez / 2f)
+            GLES20.glUniformMatrix3fv(normalUniform[0], 1, false, normalMat, 0)
         } else {
-            IDENTITY_MAT3
+            GLES20.glUniformMatrix3fv(normalUniform[0], 1, false, IDENTITY_MAT3, 0)
         }
-        GLES20.glUniformMatrix3fv(normalUniform[0], 1, false, normalMat, 0)
         GLES20.glUniform3fv(lightUniform[0], 1, LIGHT_DIR, 0)
-        GLES20.glUniform1i(shadedUniform[0], if (kind == GlPlotKind.SURFACE) 1 else 0)
+        GLES20.glUniform1i(shadedUniform[0], if (shaded) 1 else 0)
 
         GLES20.glEnableVertexAttribArray(positionAttr[0])
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, positionBuf)
         GLES20.glVertexAttribPointer(positionAttr[0], 3, GLES20.GL_FLOAT, false, 0, 0)
-        if (kind == GlPlotKind.SURFACE) {
+        if (shaded) {
             GLES20.glEnableVertexAttribArray(normalAttr[0])
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, normalBuf)
             GLES20.glVertexAttribPointer(normalAttr[0], 3, GLES20.GL_FLOAT, false, 0, 0)
@@ -223,7 +362,11 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, colorBuf)
         GLES20.glVertexAttribPointer(colorAttr[0], 4, GLES20.GL_FLOAT, false, 0, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, indexBuf)
+        // 唯一用得上混合的地方：等高线热力图靠 alpha=0 挖出非有限区域的洞。
+        // 曲面顶点 alpha 恒为 1，开混合只会白白多一遍逐像素读改写。
+        if (!shaded) GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, current.indices.size, GLES20.GL_UNSIGNED_SHORT, 0)
+        if (!shaded) GLES20.glDisable(GLES20.GL_BLEND)
 
         GLES20.glDisableVertexAttribArray(positionAttr[0])
         GLES20.glDisableVertexAttribArray(normalAttr[0])
@@ -232,73 +375,103 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
     }
 
-    private fun drawOverlays(palette: GlPalette) {
+    private fun drawOverlays(s: GlViewState, palette: GlPalette) {
         if (axesProgram == 0) return
-        val kind = state.kind
-        val rotY = Mat4.rotationY(Math.toRadians(state.azimuthDeg.toDouble()).toFloat())
-        val rotX = Mat4.rotationX(Math.toRadians(state.elevationDeg.toDouble()).toFloat())
-        val zoom = state.zoom
-        val view = if (kind == GlPlotKind.SURFACE) {
-            Mat4.lookAt(0f, 0f, 4f / zoom, 0f, 0f, 0f, 0f, 1f, 0f)
-        } else {
-            Mat4.identity()
-        }
-        val proj = if (kind == GlPlotKind.SURFACE) {
-            Mat4.perspective(Math.toRadians(45.0).toFloat(), width.toFloat() / height, 0.1f, 100f)
-        } else {
-            Mat4.ortho(
-                -width.toFloat() / height,
-                width.toFloat() / height,
-                -1f,
-                1f,
-                -1f,
-                1f,
-            )
-        }
         GLES20.glUseProgram(axesProgram)
         val mvpLoc = axesMvpUniform[0]
         val posLoc = axesPosAttr[0]
         GLES20.glEnableVertexAttribArray(posLoc)
 
-        if (kind == GlPlotKind.SURFACE) {
-            val model = Mat4.identity()
-                .translate(state.panX, state.panY, 0f)
-                .multiply(rotY)
-                .multiply(rotX)
-                .scale(zoom)
-            GLES20.glUniformMatrix4fv(
-                mvpLoc, 1, false,
-                Mat4.identity().set(proj).multiply(view).multiply(model).m, 0,
-            )
-            drawLines(posLoc, colorUniform[0], axisXBuf, 2, palette.axisX)
-            drawLines(posLoc, colorUniform[0], axisYBuf, 2, palette.axisY)
-            drawLines(posLoc, colorUniform[0], axisZBuf, 2, palette.axisZ)
+        if (s.kind == GlPlotKind.SURFACE) {
+            overlayModelInto(modelM, s)
+            GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvp(modelM), 0)
+            // 包围盒与刻度短线先画：它们是数据边界的参照，被曲面遮住才合理。
+            drawLines(posLoc, colorUniform[0], frameBuf, frameCount, palette.frame)
+            drawLines(posLoc, colorUniform[0], axisXBuf, axisXCount, palette.axisX)
+            drawLines(posLoc, colorUniform[0], axisYBuf, axisYCount, palette.axisY)
+            drawLines(posLoc, colorUniform[0], axisZBuf, axisZCount, palette.axisZ)
         } else {
-            val currentRange = range ?: return
-            // 热力图与等值线/边框都在 z=0：开启深度测试时后画的线会被
-            // 同一深度的热力图遮挡，因此画线前临时关闭深度测试。
-            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-            // 边框顶点已是归一化 [-1,1] 坐标，只应用 pan/zoom；
-            // 等值线顶点是数据坐标，需要先归一化，两者不能共用一个模型。
-            GLES20.glUniformMatrix4fv(
-                mvpLoc, 1, false,
-                Mat4.identity().set(proj).multiply(view).multiply(contourFrameModel(state)).m, 0,
-            )
-            drawLines(posLoc, colorUniform[0], frameBuf, 8, palette.frame)
-            if (contourBuf != 0 && contourSize > 0) {
-                GLES20.glUniformMatrix4fv(
-                    mvpLoc, 1, false,
-                    Mat4.identity().set(proj).multiply(view)
-                        .multiply(contourLineModel(state, currentRange)).m, 0,
-                )
-                drawLines(posLoc, colorUniform[0], contourBuf, contourSize, palette.contour)
+            val currentRange = range
+            if (currentRange != null) {
+                // 热力图与等值线/边框都在 z=0：开启深度测试时后画的线会被
+                // 同一深度的热力图遮挡，因此画线前临时关闭深度测试。
+                GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+                // 边框与刻度顶点已是归一化 [-1,1] 坐标，只应用 pan/zoom；
+                // 等值线顶点是数据坐标，需要先归一化，两者不能共用一个模型。
+                PlotGlModels.contourFrameModelInto(modelM, s)
+                GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvp(modelM), 0)
+                drawLines(posLoc, colorUniform[0], frameBuf, frameCount, palette.frame)
+                drawLines(posLoc, colorUniform[0], axisXBuf, axisXCount, palette.axisX)
+                drawLines(posLoc, colorUniform[0], axisYBuf, axisYCount, palette.axisY)
+                if (contourBuf != 0 && contourSize > 0) {
+                    PlotGlModels.contourLineModelInto(modelM, s, currentRange)
+                    GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvp(modelM), 0)
+                    drawLines(posLoc, colorUniform[0], contourBuf, contourSize, palette.contour)
+                }
+                GLES20.glEnable(GLES20.GL_DEPTH_TEST)
             }
-            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         }
 
         GLES20.glDisableVertexAttribArray(posLoc)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
     }
+
+    /**
+     * 覆盖层的模型矩阵：与曲面同样的 pan/旋转，但**不含**归一化那一步。
+     * 坐标轴顶点本来就在归一化空间里（[PlotGlAxes]），再归一化一次就错了。
+     *
+     * 同样没有 scale(zoom)——必须与 [drawMesh] 的曲面模型保持一致，
+     * 否则包围盒会和它框住的曲面分家。
+     */
+    private fun overlayModelInto(dest: Mat4, s: GlViewState): Mat4 =
+        dest.setIdentity()
+            .translate(s.panX, s.panY, 0f)
+            .multiply(rotYM)
+            .multiply(rotXM)
+
+    /**
+     * 刻度数值与轴名。最后画且关掉深度测试：标签是读数用的，
+     * 被曲面挡住就失去了意义。
+     */
+    private fun drawLabels(s: GlViewState, palette: GlPalette) {
+        val glyphs = atlas ?: return
+        if (labelProgram == 0 || labelBuf == 0 || labelVertexCount == 0) return
+        if (s.kind == GlPlotKind.SURFACE) {
+            overlayModelInto(modelM, s)
+        } else {
+            PlotGlModels.contourFrameModelInto(modelM, s)
+        }
+
+        GLES20.glUseProgram(labelProgram)
+        GLES20.glUniformMatrix4fv(labelMvpUniform[0], 1, false, mvp(modelM), 0)
+        GLES20.glUniform2f(labelViewportUniform[0], width.toFloat(), height.toFloat())
+        GLES20.glUniform4fv(labelColorUniform[0], 1, palette.label, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, glyphs.texture)
+        GLES20.glUniform1i(labelTexUniform[0], 0)
+
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, labelBuf)
+        val stride = GlyphMetrics.FLOATS_PER_VERTEX * 4
+        GLES20.glEnableVertexAttribArray(labelAnchorAttr[0])
+        GLES20.glVertexAttribPointer(labelAnchorAttr[0], 3, GLES20.GL_FLOAT, false, stride, 0)
+        GLES20.glEnableVertexAttribArray(labelOffsetAttr[0])
+        GLES20.glVertexAttribPointer(labelOffsetAttr[0], 2, GLES20.GL_FLOAT, false, stride, 3 * 4)
+        GLES20.glEnableVertexAttribArray(labelUvAttr[0])
+        GLES20.glVertexAttribPointer(labelUvAttr[0], 2, GLES20.GL_FLOAT, false, stride, 5 * 4)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, labelVertexCount)
+        GLES20.glDisableVertexAttribArray(labelAnchorAttr[0])
+        GLES20.glDisableVertexAttribArray(labelOffsetAttr[0])
+        GLES20.glDisableVertexAttribArray(labelUvAttr[0])
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+    }
+
+    /** proj * view * model，写进复用的 [mvpM] 并返回它的后备数组。 */
+    private fun mvp(model: Mat4): FloatArray = mvpM.set(projM).multiply(viewM).multiply(model).m
 
     private fun drawLines(posLoc: Int, colorLoc: Int, buffer: Int, count: Int, color: FloatArray) {
         if (buffer == 0 || count <= 0) return
@@ -308,31 +481,91 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
         GLES20.glDrawArrays(GLES20.GL_LINES, 0, count)
     }
 
+    /**
+     * GL 的原点在左下、Bitmap 在左上，所以要上下对翻，同时把 RGBA 转成 ARGB。
+     * 原地对调行即可，不必另开一个同样大的目标数组——1080p 下那是白白多出的
+     * 8 MB 瞬时分配，而且发生在 GL 线程上。
+     */
     private fun readPixels(): Bitmap {
         val bytes = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
         GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, bytes)
-        val src = IntArray(width * height)
-        bytes.asIntBuffer().get(src)
-        val dst = IntArray(width * height)
-        for (row in 0 until height) {
+        val pixels = IntArray(width * height)
+        bytes.asIntBuffer().get(pixels)
+        var top = 0
+        var bottom = height - 1
+        while (top < bottom) {
+            val topRow = top * width
+            val bottomRow = bottom * width
             for (col in 0 until width) {
-                val v = src[(height - 1 - row) * width + col]
-                val r = v and 0xFF
-                val g = (v shr 8) and 0xFF
-                val b = (v shr 16) and 0xFF
-                val a = (v shr 24) and 0xFF
-                dst[row * width + col] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                val t = pixels[topRow + col]
+                pixels[topRow + col] = rgbaToArgb(pixels[bottomRow + col])
+                pixels[bottomRow + col] = rgbaToArgb(t)
+            }
+            top++
+            bottom--
+        }
+        if (top == bottom) {
+            // 高度为奇数时的中间行：只换字节序，不换位置。
+            val middle = top * width
+            for (col in 0 until width) {
+                pixels[middle + col] = rgbaToArgb(pixels[middle + col])
             }
         }
-        return Bitmap.createBitmap(dst, width, height, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun rgbaToArgb(v: Int): Int {
+        val r = v and 0xFF
+        val g = (v shr 8) and 0xFF
+        val b = (v shr 16) and 0xFF
+        val a = (v shr 24) and 0xFF
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /** 收集非 0 的缓冲 id 到复用的 [deleteIds]，原实现每次都要 filter 出一个装箱 List。 */
+    private fun collectBuffer(count: Int, buffer: Int): Int {
+        if (buffer == 0) return count
+        deleteIds[count] = buffer
+        return count + 1
+    }
+
+    /** 坐标轴与标签的缓冲；随范围/模式/字号重建，与网格缓冲各管各的。 */
+    private fun deleteAxisBuffers() {
+        var n = 0
+        n = collectBuffer(n, axisXBuf)
+        n = collectBuffer(n, axisYBuf)
+        n = collectBuffer(n, axisZBuf)
+        n = collectBuffer(n, frameBuf)
+        n = collectBuffer(n, labelBuf)
+        if (n > 0) {
+            GLES20.glDeleteBuffers(n, deleteIds, 0)
+        }
+        forgetAxisBuffers()
+    }
+
+    /** 只把 id 归零，不碰 GL。上下文重建后旧名字已不属于我们，见 onSurfaceCreated。 */
+    private fun forgetAxisBuffers() {
+        axisXBuf = 0
+        axisYBuf = 0
+        axisZBuf = 0
+        frameBuf = 0
+        labelBuf = 0
+        axisXCount = 0
+        axisYCount = 0
+        axisZCount = 0
+        frameCount = 0
+        labelVertexCount = 0
     }
 
     private fun deleteBuffers() {
-        val list = intArrayOf(positionBuf, normalBuf, colorBuf, indexBuf, contourBuf)
-            .filter { it != 0 }
-            .toIntArray()
-        if (list.isNotEmpty()) {
-            GLES20.glDeleteBuffers(list.size, list, 0)
+        var n = 0
+        n = collectBuffer(n, positionBuf)
+        n = collectBuffer(n, normalBuf)
+        n = collectBuffer(n, colorBuf)
+        n = collectBuffer(n, indexBuf)
+        n = collectBuffer(n, contourBuf)
+        if (n > 0) {
+            GLES20.glDeleteBuffers(n, deleteIds, 0)
         }
         positionBuf = 0
         normalBuf = 0
@@ -409,7 +642,6 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
          */
         private val LIGHT_DIR = normalize(floatArrayOf(0.4f, 0.7f, 0.8f))
         private val IDENTITY_MAT3 = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
-
         private fun normalize(v: FloatArray): FloatArray {
             val len = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
             return if (len == 0f) {
@@ -417,39 +649,6 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
             } else {
                 floatArrayOf(v[0] / len, v[1] / len, v[2] / len)
             }
-        }
-
-        /**
-         * 曲面网格归一化：数据坐标 → [-1,1]^3，中心平移到原点。
-         * 必须先平移再缩放（S*T），否则中心不会落在原点。
-         */
-        fun surfaceNormalize(range: PlotRange, zMin: Float, zMax: Float): Mat4 {
-            val ex = (range.xMax - range.xMin).toFloat().coerceAtLeast(1e-6f)
-            val ey = (range.yMax - range.yMin).toFloat().coerceAtLeast(1e-6f)
-            val ez = (zMax - zMin).coerceAtLeast(1e-6f)
-            return Mat4.identity()
-                .scale(2f / ex, 2f / ey, 2f / ez)
-                .translate(-range.centerX.toFloat(), -range.centerY.toFloat(), -(zMin + zMax) / 2f)
-        }
-
-        /**
-         * 等高线边框模型：顶点已是归一化 [-1,1] 坐标，只应用 pan/zoom。
-         */
-        fun contourFrameModel(state: GlViewState): Mat4 =
-            Mat4.identity()
-                .translate(state.panX, state.panY, 0f)
-                .scale(state.zoom)
-
-        /**
-         * 等高线等值线模型：顶点是数据坐标，需先归一化（与热力图 mesh 完全一致）。
-         */
-        fun contourLineModel(state: GlViewState, range: PlotRange): Mat4 {
-            val ex = (range.xMax - range.xMin).toFloat().coerceAtLeast(1e-6f)
-            val ey = (range.yMax - range.yMin).toFloat().coerceAtLeast(1e-6f)
-            val normalizeXY = Mat4.identity()
-                .scale(2f / ex, 2f / ey, 1f)
-                .translate(-range.centerX.toFloat(), -range.centerY.toFloat(), 0f)
-            return contourFrameModel(state).multiply(normalizeXY)
         }
 
         private const val VERTEX_SHADER = """
@@ -462,7 +661,8 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
             varying vec4 vColor;
             void main() {
                 gl_Position = uMvp * vec4(aPos, 1.0);
-                vNormal = normalize(uNormalMat * aNormal);
+                // 这里不归一化：插值本来就会破坏单位长度，片元里还得再来一次。
+                vNormal = uNormalMat * aNormal;
                 vColor = aColor;
             }
         """
@@ -474,9 +674,15 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
             uniform vec3 uLightDir;
             uniform int uShaded;
             void main() {
-                float diff = max(dot(normalize(vNormal), normalize(uLightDir)), 0.0);
-                float light = uShaded == 1 ? 0.35 + 0.65 * diff : 1.0;
-                gl_FragColor = vec4(vColor.rgb * light, vColor.a);
+                // uShaded 是 uniform，写成真正的分支，等高线那条路径
+                // （整屏热力图 + 4x MSAA，最吃填充率的一处）就完全不必算光照。
+                if (uShaded == 1) {
+                    // uLightDir 在 CPU 侧已归一化，见 LIGHT_DIR。
+                    float diff = max(dot(normalize(vNormal), uLightDir), 0.0);
+                    gl_FragColor = vec4(vColor.rgb * (0.35 + 0.65 * diff), vColor.a);
+                } else {
+                    gl_FragColor = vColor;
+                }
             }
         """
 
@@ -496,14 +702,44 @@ internal class PlotGlRenderer : GLSurfaceView.Renderer {
             }
         """
 
-        private val AXIS_X = floatArrayOf(-1.2f, 0f, 0f, 1.2f, 0f, 0f)
-        private val AXIS_Y = floatArrayOf(0f, -1.2f, 0f, 0f, 1.2f, 0f)
-        private val AXIS_Z = floatArrayOf(0f, 0f, -1.2f, 0f, 0f, 1.2f)
-        private val CONTOUR_FRAME = floatArrayOf(
-            -1f, -1f, 0f, 1f, -1f, 0f,
-            1f, -1f, 0f, 1f, 1f, 0f,
-            1f, 1f, 0f, -1f, 1f, 0f,
-            -1f, 1f, 0f, -1f, -1f, 0f,
-        )
+        /**
+         * 标签着色器。锚点先按 MVP 投影，再在裁剪空间里按**像素**偏移平移：
+         * 偏移乘上 clip.w 抵消随后的透视除法，于是标签始终正对屏幕、
+         * 字号恒定，不会随着盒子转到远处而缩小成一团。
+         */
+        private const val LABEL_VERTEX_SHADER = """
+            attribute vec3 aAnchor;
+            attribute vec2 aOffset;
+            attribute vec2 aUv;
+            uniform mat4 uMvp;
+            uniform vec2 uViewport;
+            varying vec2 vUv;
+            void main() {
+                vec4 clip = uMvp * vec4(aAnchor, 1.0);
+                if (clip.w <= 0.0) {
+                    // 锚点在相机背后：丢到裁剪体外。否则透视除法会把它
+                    // 翻到屏幕正面，画出一串鬼影数字。
+                    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+                } else {
+                    clip.xy += aOffset / uViewport * 2.0 * clip.w;
+                    gl_Position = clip;
+                }
+                vUv = aUv;
+            }
+        """
+
+        private const val LABEL_FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vUv;
+            uniform sampler2D uTex;
+            uniform vec4 uColor;
+            void main() {
+                // 图集只有 alpha 有意义，颜色跟主题走。
+                gl_FragColor = vec4(uColor.rgb, uColor.a * texture2D(uTex, vUv).a);
+            }
+        """
+
+        /** 密度未知时的标签字号；实际值由控制器按屏幕密度推下来。 */
+        const val DEFAULT_LABEL_PX = 28f
     }
 }

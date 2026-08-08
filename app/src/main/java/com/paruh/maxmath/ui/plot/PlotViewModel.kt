@@ -63,8 +63,27 @@ class PlotViewModel(
 
     private var job: Job? = null
 
+    /**
+     * 手势结束后的重采样任务，与 [job] 分开。
+     *
+     * 合用一个字段会出两个问题：重采样取消掉正在跑的 [regenerate] 之后没人再把
+     * loading 置回 false，进度条就永远转下去；而且用户刚点的「绘图」会被一次拖动
+     * 悄悄吃掉。分开之后 loading 只由 [regenerate] 持有，这两件事都不会发生。
+     */
+    private var resampleJob: Job? = null
+
+    /**
+     * 上一次 GL 绘图用的表达式与模式。[resample] 靠它们在手势结束后重建网格，
+     * 不必再走一遍 [PlotTask] 的解析与校验——那些输入框此刻可能已经被改过了，
+     * 重新读会拿到用户还没点「绘图」的内容。
+     */
+    private var glExpr: Expr? = null
+    private var glKind: PlotKind? = null
+
     fun regenerate(task: PlotTask) {
         job?.cancel()
+        // 迟到的重采样会把用户刚输入的范围盖回旧值。
+        resampleJob?.cancel()
         if (task.kind == PlotKind.PLOT_2D) {
             MaximaEngine.cancel()
         }
@@ -83,6 +102,7 @@ class PlotViewModel(
     /** 与 CalcViewModel.cancel 一致：撤销请求，不清屏。 */
     fun cancel() {
         job?.cancel()
+        resampleJob?.cancel()
         MaximaEngine.cancel()
         _state.update { it.copy(loading = false) }
     }
@@ -141,15 +161,45 @@ class PlotViewModel(
             )
             return
         }
+        glExpr = expr
+        glKind = task.kind
         val mesh = withContext(ioDispatcher) {
-            if (task.kind == PlotKind.PLOT_3D) {
-                PlotGlMesh.buildSurface(expr, range.xMin, range.xMax, range.yMin, range.yMax)
-            } else {
-                PlotGlMesh.buildContour(expr, range.xMin, range.xMax, range.yMin, range.yMax)
-            }
+            buildMesh(expr, task.kind, range, PlotGlMesh.DEFAULT_GRID)
         }
         _state.value = PlotUiState(loading = false, glMesh = mesh, glRange = range, range = range)
     }
+
+    /**
+     * 按新视口/新网格密度重建 3D 或等高线网格，供手势结束后调用。
+     *
+     * 与 [regenerate] 有三处刻意的不同：
+     * - 不置 loading，也不碰 [job]。网格构建现在只有几毫秒，每次松手闪一下
+     *   进度条纯属噪声；新网格到达之前旧的一直留在屏幕上。
+     * - 用 copy 而不是整体赋值一个新 PlotUiState。整体赋值是给 2D↔3D 切换
+     *   丢弃另一种模式残留产物用的，这里模式没变，丢掉 functionsAst 之类
+     *   反而会出问题。
+     * - 完整重绘正在跑时直接放弃本次重采样。它读的是用户刚在输入框里敲的范围，
+     *   比从手势反推出来的更权威，而且马上就会整体替换掉当前状态。
+     */
+    fun resample(range: PlotRange, grid: Int) {
+        val expr = glExpr ?: return
+        val kind = glKind ?: return
+        if (job?.isActive == true) return
+        resampleJob?.cancel()
+        resampleJob = viewModelScope.launch {
+            val mesh = withContext(ioDispatcher) { buildMesh(expr, kind, range, grid) }
+            _state.update {
+                it.copy(error = null, glMesh = mesh, glRange = range, range = range)
+            }
+        }
+    }
+
+    private fun buildMesh(expr: Expr, kind: PlotKind, range: PlotRange, grid: Int): GlMesh =
+        if (kind == PlotKind.PLOT_3D) {
+            PlotGlMesh.buildSurface(expr, range.xMin, range.xMax, range.yMin, range.yMax, grid)
+        } else {
+            PlotGlMesh.buildContour(expr, range.xMin, range.xMax, range.yMin, range.yMax, grid)
+        }
 
     private fun parseRange(task: PlotTask): Result<PlotRange> = runCatching {
         fun number(raw: String, invalidRes: Int): Double =

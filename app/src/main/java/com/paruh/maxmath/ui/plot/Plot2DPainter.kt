@@ -15,10 +15,6 @@ import com.paruh.maxmath.engine.PlotAnnotations
 import com.paruh.maxmath.parser.Evaluator
 import com.paruh.maxmath.parser.Expr
 import com.paruh.maxmath.ui.theme.PlotPalette
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.log10
-import kotlin.math.pow
 
 /**
  * 2D 实时绘图画布：网格、坐标轴、刻度、曲线、零点/极值标注。
@@ -144,7 +140,14 @@ object Plot2DPainter {
             ann.zeros.forEach { x ->
                 if (x in range.xMin..range.xMax) {
                     canvas.drawCircle(Offset(sx(x), sy(0.0)), 4f, markerPaint)
-                    drawLabel(canvas, "(${fmt(x)}, 0)", sx(x), sy(0.0) - 6f, textSizePx, palette.zeroArgb)
+                    drawLabel(
+                        canvas,
+                        "(${PlotTicks.formatValue(x)}, 0)",
+                        sx(x),
+                        sy(0.0) - 6f,
+                        textSizePx,
+                        palette.zeroArgb,
+                    )
                 }
             }
             markerPaint.color = palette.extrema
@@ -161,7 +164,7 @@ object Plot2DPainter {
                     canvas.drawPath(diamondPath, markerPaint)
                     drawLabel(
                         canvas,
-                        "(${fmt(x)}, ${fmt(y)})",
+                        "(${PlotTicks.formatValue(x)}, ${PlotTicks.formatValue(y)})",
                         cx,
                         cy - 10f,
                         textSizePx,
@@ -214,6 +217,8 @@ object Plot2DPainter {
     /**
      * 刻度值与其格式化标签。两者只随坐标范围变化，纯平移/缩放的中间帧
      * 可以直接复用，避免每帧重算刻度并对每个标签做一次 String.format。
+     *
+     * 刻度值本身由 [PlotTicks] 算——3D/等高线的坐标轴用的是同一份。
      */
     private class TickCache {
         var values: DoubleArray = DoubleArray(0)
@@ -231,29 +236,15 @@ object Plot2DPainter {
             cachedMin = min
             cachedMax = max
             count = 0
-            val span = max - min
-            if (span <= 0.0) return
-            val raw = span / 8.0
-            val exp = floor(log10(raw))
-            val fraction = raw / 10.0.pow(exp)
-            val step = when {
-                fraction <= 1.0 -> 1.0
-                fraction <= 2.0 -> 2.0
-                fraction <= 5.0 -> 5.0
-                else -> 10.0
-            } * 10.0.pow(exp)
-            // 上界按 step 估算容量，避免边界浮点误差导致越界。
-            val capacity = ((span / step).toInt() + 3).coerceAtLeast(1)
+            val capacity = PlotTicks.capacity(min, max, PlotTicks.TARGET_2D)
+            if (capacity == 0) return
             if (values.size < capacity) {
                 values = DoubleArray(capacity)
                 labels = Array(capacity) { "" }
             }
-            var v = ceil(min / step) * step
-            while (v <= max + step * 1e-9 && count < capacity) {
-                values[count] = v
-                labels[count] = fmt(v)
-                count++
-                v += step
+            count = PlotTicks.into(values, min, max, PlotTicks.TARGET_2D)
+            for (i in 0 until count) {
+                labels[i] = PlotTicks.format(values[i])
             }
         }
     }
@@ -293,6 +284,3 @@ object Plot2DPainter {
         canvas.nativeCanvas.drawText(text, x - textPaint.measureText(text) / 2f, y, textPaint)
     }
 }
-
-/** 顶层私有：嵌套的 TickCache 也要用，放在 object 内会引入作用域歧义。 */
-private fun fmt(v: Double): String = "%.4g".format(v)

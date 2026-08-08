@@ -102,6 +102,8 @@ class GlPalette(
     val axisZ: FloatArray,
     val frame: FloatArray,
     val contour: FloatArray,
+    /** 坐标轴数值标签。与 [PlotPalette.tickLabel] 取同一个颜色。 */
+    val label: FloatArray,
 ) {
     companion object {
         val Light = GlPalette(
@@ -111,6 +113,8 @@ class GlPalette(
             axisZ = floatArrayOf(0.25f, 0.35f, 0.85f, 1f),
             frame = floatArrayOf(0.35f, 0.35f, 0.35f, 1f),
             contour = floatArrayOf(0.12f, 0.12f, 0.12f, 1f),
+            // #5A5A5A
+            label = floatArrayOf(0.353f, 0.353f, 0.353f, 1f),
         )
 
         val Dark = GlPalette(
@@ -121,6 +125,8 @@ class GlPalette(
             axisZ = floatArrayOf(0.50f, 0.62f, 1.0f, 1f),
             frame = floatArrayOf(0.55f, 0.58f, 0.60f, 1f),
             contour = floatArrayOf(0.88f, 0.90f, 0.92f, 1f),
+            // #B7BDC3
+            label = floatArrayOf(0.718f, 0.741f, 0.765f, 1f),
         )
     }
 }
