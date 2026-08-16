@@ -7,6 +7,8 @@
 .externalNativeBuild/
 captures/
 *.iml
+__pycache__/
+*.py[cod]
 
 # Machine-local SDK and signing configuration
 local.properties
@@ -20,6 +22,7 @@ keystore/
 # Native toolchain workspace and generated runtime payloads
 .build/
 app/src/main/assets/engine/
+app/src/main/assets/octave/
 app/src/main/jniLibs/
 
 # Packaged outputs

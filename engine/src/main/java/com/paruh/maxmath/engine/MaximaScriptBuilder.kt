@@ -76,7 +76,14 @@ object MaximaScriptBuilder {
         MatrixKind.INV -> matrixBody(task, "invert(M)")
         MatrixKind.TRANSPOSE -> matrixBody(task, "transpose(M)")
         MatrixKind.RANK -> matrixBody(task, "rank(M)")
-        MatrixKind.TRACE -> matrixBody(task, "mat_trace(M)")
+        MatrixKind.TRACE -> matrixBody(
+            task,
+            """block([i,acc:0],
+                if length(M) # length(first(M)) then
+                    error("The matrix must be square"),
+                for i thru length(M) do acc: acc + M[i,i],
+                acc)""".trimIndent(),
+        )
         MatrixKind.EIGEN -> matrixBody(task, "load(\"eigen\"), eigenvectors(M)")
         MatrixKind.QUAD_EXPAND -> quadraticExpandCommand(task)
         MatrixKind.QUAD_SIGNATURE -> matrixBody(task, "load(\"eigen\"), eigenvalues(M)")
@@ -153,8 +160,8 @@ object MaximaScriptBuilder {
         CalculusKind.INDEFINITE_INTEGRATE ->
             "integrate((${expr(task.expression, task.raw)}),${task.variable})"
         CalculusKind.INTEGRATE -> {
-            val lower = task.lower?.takeIf { it.isNotBlank() }
-            val upper = task.upper?.takeIf { it.isNotBlank() }
+            val lower = task.lower?.takeIf { it.isNotBlank() }?.let { boundExpr(it, task.raw) }
+            val upper = task.upper?.takeIf { it.isNotBlank() }?.let { boundExpr(it, task.raw) }
             if (lower == null && upper == null) {
                 "integrate((${expr(task.expression, task.raw)}),${task.variable})"
             } else {
@@ -178,6 +185,11 @@ object MaximaScriptBuilder {
 
     private fun expr(text: String, raw: Boolean): String =
         if (raw) text.trim() else MathInputParser.toMaxima(text)
+
+    private fun boundExpr(text: String, raw: Boolean): String {
+        val trimmed = text.trim()
+        return if (!raw && trimmed.startsWith("%")) trimmed else expr(trimmed, raw)
+    }
 
     private fun expr(text: String): String = MathInputParser.toMaxima(text)
 }

@@ -77,6 +77,7 @@ import kotlinx.coroutines.delay
 import com.paruh.maxmath.R
 import com.paruh.maxmath.engine.CalcResponse
 import com.paruh.maxmath.ui.CalcUiState
+import com.paruh.maxmath.ui.CalcActivity
 import com.paruh.maxmath.ui.ModeIcons
 import com.paruh.maxmath.ui.theme.MathMonoStyle
 import com.paruh.maxmath.ui.theme.Sizing
@@ -142,8 +143,8 @@ fun ExpressionField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
-    hint: String? = null,
     modifier: Modifier = Modifier,
+    hint: String? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -316,7 +317,7 @@ fun ResultCard(
     )
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         if (state.loading) {
-            LoadingCard()
+            LoadingCard(state.activity)
         }
         state.error?.let { ErrorCard(it) }
         state.response?.let {
@@ -326,16 +327,7 @@ fun ResultCard(
 }
 
 @Composable
-private fun LoadingCard() {
-    // 空闲超过 60 秒（EngineService.IDLE_TIMEOUT_MS / MaximaEngine.IDLE_STOP_MS）
-    // 之后的第一次计算要重新加载 ECL 镜像，实测 1–3 秒；超过 2.5 秒基本可以
-    // 断定是冷启动。整棵子树在 loading 结束时销毁，计时器每次计算自然重置，
-    // 热计算永远看不到这句提示。
-    var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(2_500)
-        slow = true
-    }
+private fun LoadingCard(activity: CalcActivity) {
     Card(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(Spacing.l),
@@ -344,14 +336,15 @@ private fun LoadingCard() {
         ) {
             CircularProgressIndicator(modifier = Modifier.size(Sizing.progress))
             Column {
-                Text(stringResource(R.string.computing))
-                if (slow) {
-                    Text(
-                        stringResource(R.string.engine_warming_up),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    stringResource(
+                        when (activity) {
+                            is CalcActivity.Preparing -> R.string.engine_preparing
+                            is CalcActivity.Cancelling -> R.string.engine_cancelling
+                            else -> R.string.computing
+                        },
+                    ),
+                )
             }
         }
     }

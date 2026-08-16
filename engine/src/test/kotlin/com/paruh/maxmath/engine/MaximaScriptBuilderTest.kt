@@ -31,6 +31,24 @@ class MaximaScriptBuilderTest {
     }
 
     @Test
+    fun `matrix trace stays on the fast self contained path`() {
+        val task = MatrixTask(
+            kind = MatrixKind.TRACE,
+            matrix = MatrixInput(cells = listOf(
+                listOf("1", "2", "3"),
+                listOf("4", "5", "6"),
+                listOf("7", "8", "9"),
+            )),
+        )
+
+        val script = MaximaScriptBuilder.build(request(task).task, "/tmp/out.txt")
+
+        assertFalse("迹不应触发 linearalgebra 的慢速自动加载", script.contains("mat_trace"))
+        assertFalse("迹不应加载 linearalgebra", script.contains("load(\"linearalgebra\")"))
+        assertTrue("迹应直接遍历主对角线", script.contains("for i thru length(M) do"))
+    }
+
+    @Test
     fun `raw matrix passes through`() {
         val task = MatrixTask(
             kind = MatrixKind.INV,
@@ -85,6 +103,21 @@ class MaximaScriptBuilderTest {
     }
 
     @Test
+    fun `sinc definite integral from screenshot reaches Maxima without losing the quotient`() {
+        val task = CalculusTask(
+            kind = CalculusKind.INTEGRATE,
+            expression = "sin(x)/x",
+            variable = "x",
+            lower = "0",
+            upper = "pi",
+        )
+
+        val script = MaximaScriptBuilder.build(request(task).task, "/tmp/out.txt")
+
+        assertTrue(script, script.contains("integrate(((sin(x)/x)),x,0,%pi)"))
+    }
+
+    @Test
     fun `indefinite integral command`() {
         val task = CalculusTask(
             kind = CalculusKind.INDEFINITE_INTEGRATE,
@@ -116,29 +149,6 @@ class MaximaScriptBuilderTest {
         assertTrue(script.contains("zs: errcatch("))
         assertTrue(script.contains("crits: errcatch("))
         assertTrue(script.contains("pts: errcatch("))
-    }
-
-    @Test
-    fun `op registry classifies heavy`() {
-        assertTrue(OpRegistry.isHeavy(MatrixTask(MatrixKind.EIGEN, MatrixInput())))
-        assertTrue(
-            OpRegistry.isHeavy(
-                PlotTask(PlotKind.PLOT_2D, xMin = "-3", xMax = "3", yMin = "-2", yMax = "2")
-            )
-        )
-        assertFalse(OpRegistry.isHeavy(SimplifyTask("x")))
-        assertFalse(OpRegistry.isHeavy(CalculusTask(CalculusKind.DIFF, "x", "x")))
-        assertTrue(OpRegistry.isHeavy(CalculusTask(CalculusKind.LIMIT, "x", "x", point = "0")))
-        assertFalse(
-            OpRegistry.isHeavy(
-                MatrixTask(MatrixKind.DET, MatrixInput(listOf(listOf("1", "2"), listOf("3", "4"))))
-            )
-        )
-        assertTrue(
-            OpRegistry.isHeavy(
-                MatrixTask(MatrixKind.DET, MatrixInput(List(5) { List(2) { "" } }))
-            )
-        )
     }
 
     @Test

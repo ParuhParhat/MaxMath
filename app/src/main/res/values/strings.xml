@@ -5,6 +5,8 @@
     <string name="home_title">MaxMath</string>
     <string name="home_subtitle">基于 Maxima 的高等代数计算与绘图</string>
 
+    <string name="module_console">Octave 控制台</string>
+    <string name="module_console_desc">MATLAB 风格命令行、工作区与 .m 脚本</string>
     <string name="module_matrix">矩阵</string>
     <string name="module_matrix_desc">行列式、逆、转置、秩、迹</string>
     <string name="module_system">方程组</string>
@@ -32,11 +34,59 @@
     <string name="expand_details">展开详情</string>
     <string name="collapse_details">收起详情</string>
     <string name="copy_error">复制错误信息</string>
-    <string name="engine_warming_up">首次计算需启动引擎，请稍候</string>
+    <string name="engine_preparing">正在准备 Maxima 引擎…</string>
+    <string name="engine_cancelling">正在取消计算…</string>
     <string name="result_image_saved">图像已生成</string>
     <string name="decrease_value">减少%1$s</string>
     <string name="increase_value">增加%1$s</string>
     <string name="advanced">高级模式（直接输入 Maxima 语法）</string>
+
+    <string name="console_tab_console">控制台</string>
+    <string name="console_tab_workspace">工作区</string>
+    <string name="console_tab_scripts">脚本</string>
+    <string name="console_input_hint">输入 Octave/MATLAB 命令，回车发送</string>
+    <string name="console_run">运行</string>
+    <string name="console_preview">变量预览</string>
+    <string name="console_latex">LaTeX</string>
+    <string name="console_workspace">工作区变量（%1$d）</string>
+    <string name="console_workspace_empty">工作区为空</string>
+    <string name="console_refresh">刷新</string>
+    <string name="console_clear_all">清空</string>
+    <string name="console_delete_var">删除变量</string>
+    <string name="console_variable_details">变量详情</string>
+    <string name="console_variable_missing">变量已不存在，请返回工作区刷新。</string>
+    <string name="console_loading_variable">正在读取变量…</string>
+    <string name="console_retry">重试</string>
+    <string name="console_copy_value">复制值</string>
+    <string name="console_preview_truncated">变量过大，仅显示摘要或截断后的内容。</string>
+    <string name="console_plot_ready">图表已生成</string>
+    <plurals name="console_plot_axes_count">
+        <item quantity="other">%1$d 个子图</item>
+    </plurals>
+    <string name="console_view_plot">查看图表</string>
+    <string name="console_plot_title">Octave 图表</string>
+    <string name="console_no_plot">当前没有可查看的图表。</string>
+    <string name="console_import">导入</string>
+    <string name="console_export">导出</string>
+    <string name="console_new_script">新建</string>
+    <string name="console_run_script">运行脚本</string>
+    <string name="console_delete_script">删除脚本</string>
+    <string name="console_timeout">超时：</string>
+    <string name="console_symbolic_hint">控制台首版为数值计算专用；syms/solve/diff/int 等符号命令请使用微积分、矩阵或多项式模式（Maxima 引擎）。</string>
+    <string name="console_error_line">脚本错误定位：第 %1$d 行</string>
+    <string name="console_cursor_position">第 %1$d/%3$d 行，第 %2$d 列</string>
+    <string name="console_starting">正在启动 Octave…</string>
+    <string name="console_running">Octave 正在运行…</string>
+    <string name="console_cancelling">正在取消，请稍候…</string>
+    <string name="console_failure_install">Octave 运行时安装或完整性校验失败</string>
+    <string name="console_failure_link">Octave 动态链接失败</string>
+    <string name="console_failure_start">Octave 启动失败</string>
+    <string name="console_failure_timeout">Octave 计算超时</string>
+    <string name="console_failure_memory">Octave 超出 1.5 GB 内存上限</string>
+    <string name="console_failure_ipc">Octave 响应协议或进程通信失败</string>
+    <string name="console_failure_service">Octave 服务连接失败</string>
+    <string name="console_failure_cancelled">计算已取消</string>
+    <string name="console_failure_exited">Octave 进程意外退出</string>
 
     <string name="rows">行</string>
     <string name="cols">列</string>
@@ -76,8 +126,6 @@
     <string name="equations">方程组</string>
     <string name="equations_hint">例如 x+y=1; 2x-y=3</string>
     <string name="dims">维数</string>
-    <string name="vector_u">向量 u</string>
-    <string name="vector_v">向量 v</string>
     <string name="vector_count">向量组</string>
     <string name="quad_variables">变量（默认 x1,x2,…）</string>
     <string name="vectors_label">u₁ … uₙ</string>
@@ -101,7 +149,6 @@
     <string name="coord_hint">点击图像查看坐标</string>
     <string name="plot_preview">函数图像</string>
 
-    <string name="engine_error">引擎未就绪：%1$s</string>
 
     <string name="language">语言</string>
     <string name="language_system">跟随系统</string>

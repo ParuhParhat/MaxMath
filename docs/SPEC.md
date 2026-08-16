@@ -8,6 +8,12 @@ MaxMath 是一款以 GNU Maxima 为符号计算内核、面向 Android 的离线
 
 ## 用户能力
 
+- Octave 控制台：MATLAB 风格命令行（常驻会话、流式输出、历史、超时/取消）、
+  工作区变量浏览与预览、.m 脚本新建/导入/导出/运行；数值引擎为 GNU Octave
+  11.3.0（Termux 预编译），符号命令提示用户使用既有 Maxima 模式。
+- 控制台绘图：plot/plot3/surf/mesh/contour/subplot/hold/axis/grid/坐标轴名称/
+  title/legend/colormap/colorbar 高层命令导出 plot_spec.json，2D 用 Compose
+  画布、3D/等高线用 OpenGL 渲染，各子图手势独立。
 - 矩阵：行列式、逆、转置、秩、迹、特征值与特征向量
 - 线性方程组：自然写法与高级原始 Maxima 输入
 - 多项式：因式分解、最大公因式、求根、展开与化简
@@ -32,6 +38,11 @@ parser 模块提供纯 Kotlin 的词法分析、递归下降解析和 AST。自�
 
 ## 执行架构
 
+- Octave 引擎在独立 `:octave` 进程：交互式子进程 + PS/哨兵协议，取消/超时/
+  内存超限（1.5GB）终止子进程，下一次请求自动重建；空闲 60 秒回收。
+- Octave 绘图桥在 Octave 启动脚本中覆写高层绘图函数，记录到全局状态并在
+  每次求值后由 maxmath_flush 原子写入带 requestId 的独立绘图制品；不支持低层
+  handle-graphics。
 - 轻量操作在 UI 进程执行：化简、展开、代值、单变量求导，以及部分不超过四阶的
   矩阵操作。
 - 重量操作通过 Android Messenger 转发到 :engine 独立进程。该进程维护一个常驻的

@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.opengl.GLES20
 import android.opengl.GLUtils
+import androidx.core.graphics.createBitmap
 
 /**
  * 坐标轴数值标签用的字形图集：一张纹理，加上排版用的 [metrics]。
@@ -64,7 +65,7 @@ internal class GlyphAtlas private constructor(
 
             val atlasWidth = nextPowerOfTwo(kotlin.math.ceil(x).toInt().coerceAtLeast(1))
             val atlasHeight = nextPowerOfTwo(kotlin.math.ceil(cellHeight).toInt().coerceAtLeast(1))
-            val bitmap = Bitmap.createBitmap(atlasWidth, atlasHeight, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(atlasWidth, atlasHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             val baseline = padding - fm.top
             for (i in 0 until n) {

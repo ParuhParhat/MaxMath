@@ -1,4 +1,4 @@
-# MaxMath（高代计算器）
+# MaxMath（高代计算器 / 手机端 MATLAB）
 
 [![CI](https://github.com/ParuhParhat/MaxMath/actions/workflows/ci.yml/badge.svg)](https://github.com/ParuhParhat/MaxMath/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ParuhParhat/MaxMath?label=release)](https://github.com/ParuhParhat/MaxMath/releases/latest)
@@ -9,18 +9,21 @@
   <strong>简体中文</strong>
 </p>
 
-[下载 MaxMath 1.1.1 APK](https://github.com/ParuhParhat/MaxMath/releases/download/v1.1.1/MaxMath-v1.1.1-arm64-v8a.apk)
-· [发布说明](https://github.com/ParuhParhat/MaxMath/releases/tag/v1.1.1)
+[下载 MaxMath 2.0.1 APK](https://github.com/ParuhParhat/MaxMath/releases/download/v2.0.1/MaxMath-v2.0.1-arm64-v8a.apk)
+· [发布说明](https://github.com/ParuhParhat/MaxMath/releases/tag/v2.0.1)
 
-基于 GNU Maxima 的离线 Android 高等代数计算与交互式绘图应用。界面使用
-Kotlin 与 Jetpack Compose，数学输入由纯 Kotlin 解析器处理，复杂符号计算在独立
-引擎进程中执行。
+基于 GNU Maxima 与 GNU Octave 的离线 Android 高等代数计算、数值计算与交互式
+绘图应用。界面使用 Kotlin 与 Jetpack Compose，数学输入由纯 Kotlin 解析器处理，
+复杂符号计算与 Octave 控制台在独立引擎进程中执行。
 
-> 当前版本 1.1.1；最低系统 Android 8.0（API 26）；原生计算引擎目前仅提供
+> 当前版本 2.0.1；最低系统 Android 8.0（API 26）；原生计算引擎目前仅提供
 > `arm64-v8a` 构建流程。
 
 ## 功能
 
+- Octave 控制台：MATLAB 风格命令行、工作区变量列表、.m 脚本编辑/导入/导出，
+  支持 plot/plot3/surf/contour/subplot/colormap/colorbar 实时交互绘图与 LaTeX
+  结果切换（数值引擎为 Termux 预编译的 GNU Octave 11.3.0，完全离线）
 - 矩阵：行列式、逆、转置、秩、迹、特征值与特征向量
 - 方程组：支持 `x+y=1; 2x-y=3` 一类自然写法，也支持原始 Maxima 输入
 - 多项式：因式分解、最大公因式、求根、展开与化简
@@ -39,7 +42,7 @@ Kotlin 与 Jetpack Compose，数学输入由纯 Kotlin 解析器处理，复杂�
 | 路径 | 职责 |
 | --- | --- |
 | `parser/` | 词法分析、AST、表达式求值，以及 Maxima/NumPy 代码生成 |
-| `engine/` | 类型化计算任务、Maxima 脚本、JNI 子进程、独立进程服务和 2D 绘图 |
+| `engine/` | 类型化计算任务、Maxima 脚本、JNI 子进程、独立进程服务、2D 绘图，以及 Octave 交互子进程与 :octave 服务 |
 | `app/` | Compose 页面、状态管理、LaTeX 输出及 OpenGL 3D/等高线交互 |
 | `native/` | ECL 与 Maxima 的 Android 交叉编译和运行时打包脚本 |
 | `docs/` | 产品规格与实现约束 |
@@ -47,6 +50,8 @@ Kotlin 与 Jetpack Compose，数学输入由纯 Kotlin 解析器处理，复杂�
 轻量操作在 UI 进程执行；耗时操作通过 Android Messenger 转发到 `:engine` 独立
 进程。取消或超时会终止对应的 Maxima 子进程。2D 图像由 Maxima 辅助分析并交给
 Matplotlib 渲染；3D 曲面和等高线由同一表达式 AST 在本地采样并交给 OpenGL 绘制。
+Octave 控制台由独立的 `:octave` 进程承载，绘图命令经桥接层导出为 plot_spec.json
+后交给 Compose/OpenGL 渲染，与 Maxima 引擎互不干扰。
 
 ## 获取源码
 
@@ -104,6 +109,11 @@ cd ..
 ./gradlew :app:assembleDebug
 ~~~
 
+`package-engine.sh` 会生成单文件 `assets/engine/runtime.zip` 和内容寻址清单；安装器用
+暂存目录、完整哈希校验和原子切换升级，保留独立的 `user/`、`work/`。构建后运行
+`python3 native/verify-engine-apk.py app/build/outputs/apk/debug/app-debug.apk`，确认最终
+APK 中 `linearalgebra`、ECL 数据、归档文件集合和 Maxima/ECL JNI 哈希全部一致。
+
 当前脚本以 Linux x86_64 主机和 NDK 的 `linux-x86_64` 工具链为目标。完整依赖、
 环境变量与故障说明见 [native/README.md](native/README.md)。
 
@@ -111,7 +121,32 @@ cd ..
 
 - `.build/`
 - `app/src/main/assets/engine/`
+- `app/src/main/assets/octave/`
 - `app/src/main/jniLibs/`
+
+## Octave 控制台引擎
+
+控制台使用 Termux 官方 GNU Octave 11.3.0 运行时，仅支持 `arm64-v8a`。
+`native/octave-termux.lock` 严格锁定每个 Termux 包的版本、文件名与 SHA-256，
+下载过程不会在构建时解析可变的“最新版”。重新生成与打包命令为：
+
+~~~bash
+./native/download-octave-termux.sh arm64-v8a
+./native/build-octave-16k-overrides.sh
+./native/package-octave-engine.sh arm64-v8a
+~~~
+
+下载脚本只使用锁定归档重建干净 stage。打包脚本从 CLI 入口与 arm64 `.oct`
+模块沿 `DT_NEEDED` 收集实际闭包，保留匹配的 Termux `libc++_shared.so`，清理旧版
+及非 arm64 Octave 资产；新载荷在临时目录通过验证后才事务切换，并生成确定性的
+`assets/octave/runtime-manifest.json`。官方 Termux 包中仍为 4 KiB 对齐的 complex-math
+与 WebP 库会从锁定的 Android/WebM 官方源码重建为 16 KiB 兼容版本。
+最后由 `native/verify-octave-runtime.py` 校验架构、依赖与强 C++ 符号闭包、锁定
+libc++、逐文件哈希和清单 `runtimeId`。APK 构建后再运行
+`python3 native/verify-octave-apk.py app/build/outputs/apk/debug/app-debug.apk`，从最终
+制品确认 AAPT 没有过滤 `.oct-config` 等清单文件，并扫描每个 native ELF 的
+16 KiB LOAD 对齐。主机依赖见
+[native/README.md](native/README.md)。
 
 ## 项目文档
 
@@ -125,7 +160,7 @@ cd ..
 
 ## 已知限制
 
-- 原生计算引擎当前只面向 `arm64-v8a`；`x86_64` 构建脚本仍需进一步验证。
+- Maxima 与 Octave 原生计算运行时目前均只支持 `arm64-v8a`。
 - 新检出的源码仓库不含预编译 Maxima/ECL 运行时，必须按上文生成后才能执行完整计算。
 - 计算结果来自计算机代数与数值算法，不应被视为形式化证明。
 

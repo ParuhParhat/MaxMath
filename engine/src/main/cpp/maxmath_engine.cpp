@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <sys/time.h>
+#include <sys/prctl.h>
 #include <fcntl.h>
 #include <errno.h>
 
@@ -30,7 +31,9 @@ volatile sig_atomic_t g_cancelled = 0;
 
 // nativeStart 保存的启动参数：子进程被取消/超时/意外退出后按需重启。
 std::string g_path;
+std::string g_runtime_dir;
 std::string g_work_dir;
+std::string g_user_dir;
 std::string g_init_lisp;
 std::string g_lib_dir;
 std::string g_ecl_data_dir;
@@ -74,11 +77,11 @@ void kill_child() {
 // Maxima 找到打包后的 share 目录。
 std::vector<std::string> build_env_overrides() {
     return {
-        "PATH=" + g_lib_dir + ":" + g_work_dir + "/bin:" +
+        "PATH=" + g_lib_dir + ":" + g_runtime_dir + "/bin:" +
             (getenv("PATH") ? getenv("PATH") : ""),
-        "LD_LIBRARY_PATH=" + g_lib_dir + ":" + g_work_dir + "/lib:" + g_work_dir + "/bin",
-        "MAXIMA_PREFIX=" + g_work_dir,
-        "MAXIMA_USERDIR=" + g_work_dir + "/user",
+        "LD_LIBRARY_PATH=" + g_lib_dir + ":" + g_runtime_dir + "/lib:" + g_runtime_dir + "/bin",
+        "MAXIMA_PREFIX=" + g_runtime_dir,
+        "MAXIMA_USERDIR=" + g_user_dir,
         "MAXIMA_TEMPDIR=" + g_work_dir + "/tmp",
         "ECLDIR=" + g_ecl_data_dir + "/",
         // 引擎数据使用标准 autoconf 布局（share/maxima/<ver>/share），
@@ -138,8 +141,12 @@ std::string spawn_child() {
                           const_cast<char *>(quiet_arg.c_str()),
                           nullptr};
 
+    const pid_t expected_parent = getpid();
     pid_t pid = fork();
     if (pid == 0) {
+        if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != expected_parent) {
+            _exit(126);
+        }
         dup2(in_pipe[0], STDIN_FILENO);
         dup2(out_pipe[1], STDOUT_FILENO);
         dup2(err_pipe[1], STDERR_FILENO);
@@ -349,10 +356,12 @@ std::string run_script(const std::string &script_path, long timeout_ms) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_paruh_maxmath_engine_MaximaEngine_nativeStart(
-    JNIEnv *env, jobject, jstring jpath, jstring jworkdir, jstring jinit,
-    jstring jlibdir, jstring jeclDataDir) {
+    JNIEnv *env, jobject, jstring jpath, jstring jruntimeDir, jstring jworkdir,
+    jstring juserDir, jstring jinit, jstring jlibdir, jstring jeclDataDir) {
     g_path = jstring_to_string(env, jpath);
+    g_runtime_dir = jstring_to_string(env, jruntimeDir);
     g_work_dir = jstring_to_string(env, jworkdir);
+    g_user_dir = jstring_to_string(env, juserDir);
     g_init_lisp = jstring_to_string(env, jinit);
     g_lib_dir = jstring_to_string(env, jlibdir);
     g_ecl_data_dir = jstring_to_string(env, jeclDataDir);
@@ -360,8 +369,8 @@ Java_com_paruh_maxmath_engine_MaximaEngine_nativeStart(
     // 写已关闭的管道会收到 SIGPIPE，默认动作是终止整个 :engine 进程。
     signal(SIGPIPE, SIG_IGN);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "configured: path=%s workdir=%s libdir=%s ecldir=%s",
-                        g_path.c_str(), g_work_dir.c_str(), g_lib_dir.c_str(),
+                        "configured: path=%s runtime=%s workdir=%s libdir=%s ecldir=%s",
+                        g_path.c_str(), g_runtime_dir.c_str(), g_work_dir.c_str(), g_lib_dir.c_str(),
                         g_ecl_data_dir.c_str());
 }
 

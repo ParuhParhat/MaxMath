@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
@@ -23,8 +24,8 @@ android {
         applicationId = "com.paruh.maxmath"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.1.1"
+        versionCode = 21
+        versionName = "2.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -41,8 +42,7 @@ android {
         }
         debug {
             ndk {
-                // 引擎当前只打包了 arm64 的 Maxima 5.49；x86_64 需要
-                // 运行 build-maxima-android.sh x86_64 后再放开。
+                // Maxima/ECL 与锁定的 Termux Octave 运行时均只打包 arm64。
                 abiFilters += listOf("arm64-v8a")
             }
         }
@@ -67,11 +67,28 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
+    }
+    androidResources {
+        // Octave uses hidden .oct-config files as runtime metadata. AGP's default
+        // asset ignore list contains ".*", which silently removes them from the APK.
+        // Keep the other standard VCS/editor filters, but package required dotfiles.
+        ignoreAssetsPattern =
+            "!.svn:!.git:!.ds_store:!*.scc:!.directory:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
+    bundle {
+        // The app switches between bundled Chinese and English resources itself.
+        // Language splits would remove the non-device locale from an installed AAB.
+        language {
+            enableSplit = false
+        }
+    }
+    lint {
+        // Octave/Maxima ship an arm64-only native runtime by product decision.
+        disable += "ChromeOsAbiSupport"
+        // AAPT only exposes this adaptive icon from its v26-qualified directory.
+        disable += "ObsoleteSdkInt"
     }
     testOptions {
         unitTests {
@@ -84,7 +101,18 @@ android {
         // nativeLibraryDir 才能被 execve（Android 10+ 禁止从 filesDir 执行）。
         jniLibs {
             useLegacyPackaging = true
+            // OctaveInstaller verifies the packaged native payload against the
+            // runtime manifest. Stripping prebuilt Termux ELF files would change
+            // their size/hash after the manifest was generated and reject every
+            // install as corrupt.
+            keepDebugSymbols += "**/*.so"
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -99,6 +127,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.jlatexmath.android)
     implementation(libs.jlatexmath.android.font.greek)
+    implementation(libs.org.json)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

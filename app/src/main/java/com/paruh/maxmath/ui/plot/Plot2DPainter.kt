@@ -2,6 +2,7 @@ package com.paruh.maxmath.ui.plot
 
 import android.graphics.Bitmap
 import android.graphics.Paint as AndroidPaint
+import androidx.core.graphics.createBitmap
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -200,7 +201,7 @@ object Plot2DPainter {
         textSizePx: Float = 12f,
         palette: PlotPalette = PlotPalette.Light,
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(android.graphics.Canvas(bitmap))
         draw(
             canvas,

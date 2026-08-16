@@ -285,7 +285,14 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
         // 刻意保持原样传 CalcUiState(loading, error)：response 恒为 null，
         // 绘图页复用的就是这张标准进度/错误卡片，PlotScreenStateTest 盯着这点。
         ResultCard(
-            state = CalcUiState(loading = state.loading, error = state.error),
+            state = CalcUiState(
+                activity = if (state.loading) {
+                    com.paruh.maxmath.ui.CalcActivity.Running("plot")
+                } else {
+                    com.paruh.maxmath.ui.CalcActivity.Idle
+                },
+                error = state.error,
+            ),
             onCopyTex = {},
             onCopyPlain = {},
         )

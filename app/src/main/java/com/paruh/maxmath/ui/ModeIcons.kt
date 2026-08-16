@@ -73,6 +73,17 @@ object ModeIcons {
         ),
     )
 
+    /** Octave 控制台：终端风格的大于号 + 下划线。 */
+    val Console: ImageVector = icon(
+        "ModeConsole",
+        paths = emptyList(),
+        strokes = listOf(
+            "M4,3.5 H20 V20.5 H4 Z",
+            "M8,9.5 L12.5,13.5 L8,17.5",
+            "M14.5,17.5 H18",
+        ),
+    )
+
     /** 语言切换按钮图标：描边地球。 */
     val LanguageGlobe: ImageVector = icon(
         "LanguageGlobe",
@@ -95,7 +106,16 @@ object ModeIcons {
      */
     val Minus: ImageVector = icon("Minus", paths = listOf("M5,11 H19 V13 H5 Z"))
 
-    val all: List<ImageVector> = listOf(Matrix, Equations, Polynomial, Vector, Quadratic, Calculus, Plot)
+    val all: List<ImageVector> = listOf(
+        Console,
+        Matrix,
+        Equations,
+        Polynomial,
+        Vector,
+        Quadratic,
+        Calculus,
+        Plot,
+    )
 
     private fun icon(
         name: String,

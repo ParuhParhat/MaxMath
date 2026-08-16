@@ -1,4 +1,4 @@
-# MaxMath (Higher Algebra Calculator)
+# MaxMath (Higher Algebra Calculator / MATLAB on the phone)
 
 [![CI](https://github.com/ParuhParhat/MaxMath/actions/workflows/ci.yml/badge.svg)](https://github.com/ParuhParhat/MaxMath/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ParuhParhat/MaxMath?label=release)](https://github.com/ParuhParhat/MaxMath/releases/latest)
@@ -9,20 +9,25 @@
   <a href="README.zh-CN.md"><strong>简体中文</strong></a>
 </p>
 
-[Download MaxMath 1.1.1 APK](https://github.com/ParuhParhat/MaxMath/releases/download/v1.1.1/MaxMath-v1.1.1-arm64-v8a.apk)
-· [Release notes](https://github.com/ParuhParhat/MaxMath/releases/tag/v1.1.1)
+[Download MaxMath 2.0.1 APK](https://github.com/ParuhParhat/MaxMath/releases/download/v2.0.1/MaxMath-v2.0.1-arm64-v8a.apk)
+· [Release notes](https://github.com/ParuhParhat/MaxMath/releases/tag/v2.0.1)
 
-MaxMath is an offline Android app for higher-algebra computation and interactive
-plotting, powered by GNU Maxima. Its interface is built with Kotlin and Jetpack
-Compose, mathematical input is handled by a pure Kotlin parser, and complex
-symbolic computations run in a separate engine process.
+MaxMath is an offline Android app for higher-algebra computation, numeric
+computation and interactive plotting, powered by GNU Maxima and GNU Octave. Its
+interface is built with Kotlin and Jetpack Compose, mathematical input is
+handled by a pure Kotlin parser, and complex computations run in separate
+engine processes.
 
-> Current release: 1.1.1. Minimum supported version: Android 8.0 (API 26).
+> Current release: 2.0.1. Minimum supported version: Android 8.0 (API 26).
 > The native computation engine currently provides an `arm64-v8a` build
 > workflow only.
 
 ## Features
 
+- Octave console: MATLAB-style command line, workspace browser, .m script
+  editing/import/export, interactive plot/plot3/surf/contour/subplot/colormap/
+  colorbar rendering and a LaTeX toggle for results (numeric engine is the
+  Termux build of GNU Octave 11.3.0, fully offline)
 - Matrices: determinant, inverse, transpose, rank, trace, eigenvalues, and eigenvectors
 - Systems of equations: natural syntax such as `x+y=1; 2x-y=3`, plus raw Maxima input
 - Polynomials: factorization, greatest common divisor, root finding, expansion, and simplification
@@ -42,7 +47,7 @@ symbolic computations run in a separate engine process.
 | Path | Responsibility |
 | --- | --- |
 | `parser/` | Lexing, AST construction, expression evaluation, and Maxima/NumPy code generation |
-| `engine/` | Typed computation tasks, Maxima scripts, JNI subprocesses, the isolated process service, and 2D plotting |
+| `engine/` | Typed computation tasks, Maxima scripts, JNI subprocesses, isolated process services, 2D plotting, and the Octave interactive subprocess (:octave) |
 | `app/` | Compose screens, state management, LaTeX output, and interactive OpenGL 3D/contour rendering |
 | `native/` | Android cross-compilation and runtime packaging scripts for ECL and Maxima |
 | `docs/` | Product specifications and implementation constraints |
@@ -52,6 +57,8 @@ through Android Messenger to the isolated `:engine` process. Cancellation or a
 timeout terminates the corresponding Maxima subprocess. Maxima assists with 2D
 plot analysis before Matplotlib renders the image; 3D surfaces and contour plots
 are sampled locally from the same expression AST and rendered with OpenGL.
+The Octave console runs in its own `:octave` process; its plot commands are
+exported as plot_spec.json by the bridge layer and rendered by Compose/OpenGL.
 
 ## Getting the Source
 
@@ -111,6 +118,13 @@ cd ..
 ./gradlew :app:assembleDebug
 ~~~
 
+`package-engine.sh` writes one `assets/engine/runtime.zip` plus a content-addressed
+manifest. Installation uses full hash verification, staging, and an atomic runtime
+switch while keeping `user/` and `work/` separate. After assembling, run
+`python3 native/verify-engine-apk.py app/build/outputs/apk/debug/app-debug.apk` to
+verify the nested archive file set, `linearalgebra`, ECL data, and Maxima/ECL JNI
+hashes at the final APK boundary.
+
 The current scripts target a Linux x86_64 host and the NDK's `linux-x86_64`
 toolchain. See [native/README.md](native/README.md) for complete dependency,
 environment-variable, and troubleshooting information.
@@ -119,7 +133,36 @@ Generated directories that must not be committed include:
 
 - `.build/`
 - `app/src/main/assets/engine/`
+- `app/src/main/assets/octave/`
 - `app/src/main/jniLibs/`
+
+## Octave console engine
+
+The console uses the official Termux GNU Octave 11.3.0 runtime and supports
+`arm64-v8a` only. Every Termux package version, filename and SHA-256 is pinned in
+`native/octave-termux.lock`; fetching never resolves a mutable latest package.
+Recreate and package the runtime with:
+
+~~~bash
+./native/download-octave-termux.sh arm64-v8a
+./native/build-octave-16k-overrides.sh
+./native/package-octave-engine.sh arm64-v8a
+~~~
+
+The download step rebuilds a clean stage from only the locked archives. The
+packager follows `DT_NEEDED` from the CLI entry and arm64 `.oct` modules, keeps
+the matching Termux `libc++_shared.so`, removes stale/non-arm64 Octave assets,
+verifies the complete payload before transactionally switching it, and writes a
+deterministic `assets/octave/runtime-manifest.json`. The complex-math and WebP
+packages which still ship 4 KiB-aligned ELF segments are rebuilt from pinned
+official Android/WebM sources for 16 KiB Android page compatibility. It finishes by
+running `native/verify-octave-runtime.py`, which checks architecture, dependency
+and strong C++ symbol closure, locked libc++ identity, file hashes and the
+manifest `runtimeId`. After assembling the APK, run
+`python3 native/verify-octave-apk.py app/build/outputs/apk/debug/app-debug.apk` to
+confirm that AAPT retained every manifest-owned file, including `.oct-config`,
+and that every packaged native ELF has 16 KiB-compatible LOAD alignment.
+See [native/README.md](native/README.md) for prerequisites.
 
 ## Project Documentation
 
@@ -133,7 +176,7 @@ Generated directories that must not be committed include:
 
 ## Known Limitations
 
-- The native computation engine currently targets `arm64-v8a` only; the `x86_64` build scripts still need further verification.
+- The packaged Maxima and Octave computation runtimes support `arm64-v8a` only.
 - A fresh source checkout does not include a prebuilt Maxima/ECL runtime. Generate it as described above before running full computations.
 - Results come from computer algebra and numerical algorithms and should not be treated as formal proofs.
 

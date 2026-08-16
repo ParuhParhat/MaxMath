@@ -52,6 +52,7 @@ private data class ModuleEntry(
 )
 
 private val modules = listOf(
+    ModuleEntry(Routes.CONSOLE, ModeIcons.Console, R.string.module_console, R.string.module_console_desc),
     ModuleEntry(Routes.MATRIX, ModeIcons.Matrix, R.string.module_matrix, R.string.module_matrix_desc),
     ModuleEntry(Routes.SYSTEM, ModeIcons.Equations, R.string.module_system, R.string.module_system_desc),
     ModuleEntry(Routes.POLYNOMIAL, ModeIcons.Polynomial, R.string.module_polynomial, R.string.module_polynomial_desc),

@@ -13,6 +13,7 @@ import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowBuild
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileNotFoundException
@@ -30,30 +31,40 @@ import java.io.FileNotFoundException
 @Config(sdk = [34])
 class EngineInstallerTest {
 
-    /** 铺一份假的 nativeLibraryDir：jniLibs 在真机由系统解压，测试里没有。 */
-    private fun stageNativeLibDir(ctx: Context): File =
-        File(ctx.cacheDir, "native-libs").apply {
+    /** 把本地已验证的 arm64 JNI 载荷铺成 Robolectric 的 nativeLibraryDir。 */
+    private fun stagePackagedNativeLibDir(ctx: Context): File {
+        val root = generateSequence(File(System.getProperty("user.dir") ?: ".")) { it.parentFile }
+            .take(8)
+            .firstOrNull { File(it, "app/src/main/jniLibs/arm64-v8a/libmaxima.so").isFile }
+        assumeTrue("源码检出未包含本地生成的 Maxima JNI 载荷", root != null)
+        val source = File(root!!, "app/src/main/jniLibs/arm64-v8a")
+        return File(ctx.cacheDir, "native-libs").apply {
             deleteRecursively()
             mkdirs()
-            File(this, "libmaxima.so").apply {
-                writeText("maxima")
+            File(source, "libmaxima.so").copyTo(File(this, "libmaxima.so"), overwrite = true).apply {
                 setExecutable(true, false)
             }
-            File(this, "libecl.so").writeText("ecl")
+            File(source, "libecl.so").copyTo(File(this, "libecl.so"), overwrite = true)
             ctx.applicationInfo.nativeLibraryDir = absolutePath
         }
+    }
+
+    private fun requirePackagedRuntime(ctx: Context) {
+        val present = runCatching {
+            ctx.assets.open("engine/runtime-manifest.json").close()
+            ctx.assets.open("engine/runtime.zip").close()
+            true
+        }.getOrDefault(false)
+        assumeTrue("源码检出未包含本地生成的 Maxima/ECL 运行时", present)
+    }
 
     @Test
     fun freshInstallExtractsEngineAssetsAndLocatesMaxima() {
+        ShadowBuild.setSupportedAbis(arrayOf("arm64-v8a"))
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val packagedEnginePresent = runCatching {
-            !ctx.assets.list("engine").isNullOrEmpty()
-        }.getOrDefault(false)
-        assumeTrue(
-            "源码检出未包含本地生成的 Maxima/ECL 运行时，跳过打包资产集成测试",
-            packagedEnginePresent,
-        )
-        stageNativeLibDir(ctx)
+        requirePackagedRuntime(ctx)
+        File(ctx.filesDir, "engine").deleteRecursively()
+        stagePackagedNativeLibDir(ctx)
         val result = EngineInstaller.install(ctx)
 
         assertTrue(
@@ -62,7 +73,7 @@ class EngineInstallerTest {
         )
         result as EngineInstaller.InstallResult.Success
 
-        val workDir = File(result.workDir)
+        val runtimeDir = File(result.runtimeDir)
         assertTrue("Maxima 二进制应存在", File(result.maximaPath).exists())
         assertTrue("init.lisp 应生成", File(result.initLispPath).exists())
         assertTrue("libDir 应非空", result.libDir.isNotBlank())
@@ -73,20 +84,21 @@ class EngineInstallerTest {
         )
         assertTrue(
             "share 目录应使用 autoconf 布局（share/maxima/<ver>/share）",
-            File(workDir, "share/maxima/5.49.0/share").isDirectory,
+            File(runtimeDir, "share/maxima/5.49.0/share").isDirectory,
         )
         assertTrue(
             "draw 包应已移除（绘图改由 Matplotlib 渲染）",
-            !File(workDir, "share/maxima/5.49.0/share/draw").exists(),
+            !File(runtimeDir, "share/maxima/5.49.0/share/draw").exists(),
         )
-        assertTrue("lisp-utils 应存在", File(workDir, "share/maxima/5.49.0/share/lisp-utils/defsystem.lisp").exists())
+        assertTrue("linearalgebra 应存在", File(runtimeDir, "share/maxima/5.49.0/share/linearalgebra/linearalgebra.mac").exists())
+        assertTrue("lisp-utils 应存在", File(runtimeDir, "share/maxima/5.49.0/share/lisp-utils/defsystem.lisp").exists())
         assertTrue(
             "init.lisp 不应再引用 gnuplot",
-            !File(workDir, "init.lisp").readText().contains("gnuplot"),
+            !File(result.initLispPath).readText().contains("gnuplot"),
         )
         assertTrue(
-            "版本标记应写入，避免每次计算重复解压",
-            File(workDir, "engine_version").readText().isNotBlank(),
+            "运行时清单应写入并作为缓存身份",
+            File(runtimeDir, "runtime-manifest.json").readText().contains(result.runtimeId),
         )
         // 可执行文件只应来自 nativeLibraryDir。assets 里的 binary-ecl/maxima
         // 与 lib/libecl.so 同 jniLibs 逐字节相同（合计约 16MB），既进 APK 又
@@ -97,15 +109,15 @@ class EngineInstallerTest {
         )
         assertTrue(
             "binary-ecl/maxima 副本不应再打包",
-            !File(workDir, "lib/maxima/5.49.0/binary-ecl/maxima").exists(),
+            !File(runtimeDir, "lib/maxima/5.49.0/binary-ecl/maxima").exists(),
         )
         assertTrue(
             "libecl.so 副本不应再打包进 assets",
-            !File(workDir, "lib/libecl.so").exists(),
+            !File(runtimeDir, "lib/libecl.so").exists(),
         )
         assertTrue(
             "PDF 手册不应再打包",
-            File(workDir, "share/maxima/5.49.0/share").walkTopDown()
+            File(runtimeDir, "share/maxima/5.49.0/share").walkTopDown()
                 .none { it.extension == "pdf" },
         )
     }
@@ -118,9 +130,16 @@ class EngineInstallerTest {
      */
     @Test
     fun installSucceedsWhenListThrowsForFilePathsLikeRealAndroid() {
+        ShadowBuild.setSupportedAbis(arrayOf("arm64-v8a"))
         val app = ApplicationProvider.getApplicationContext<Context>()
-        stageNativeLibDir(app)
-        val assets = mockAospAssetManager()
+        requirePackagedRuntime(app)
+        File(app.filesDir, "engine").deleteRecursively()
+        stagePackagedNativeLibDir(app)
+        val packaged = mapOf(
+            "engine/runtime-manifest.json" to app.assets.open("engine/runtime-manifest.json").use { it.readBytes() },
+            "engine/runtime.zip" to app.assets.open("engine/runtime.zip").use { it.readBytes() },
+        )
+        val assets = mockAospAssetManager(packaged)
         val context = object : ContextWrapper(app) {
             override fun getAssets(): AssetManager = assets
         }
@@ -128,10 +147,10 @@ class EngineInstallerTest {
         val result = EngineInstaller.install(context)
 
         assertTrue("安装应成功：$result", result is EngineInstaller.InstallResult.Success)
-        val workDir = File((result as EngineInstaller.InstallResult.Success).workDir)
-        assertTrue("init.lisp.template 文件应被解压", File(workDir, "init.lisp.template").exists())
-        assertTrue("ECL .fas 文件应被解压", File(workDir, "lib/ecl-26.3.27/sb-bsd-sockets.fas").exists())
-        assertTrue("share 文件应被解压", File(workDir, "share/maxima/5.49.0/share/lisp-utils/defsystem.lisp").exists())
+        val runtimeDir = File((result as EngineInstaller.InstallResult.Success).runtimeDir)
+        assertTrue("init.lisp.template 文件应被解压", File(runtimeDir, "init.lisp.template").exists())
+        assertTrue("ECL .fas 文件应被解压", File(runtimeDir, "lib/ecl-26.3.27/sb-bsd-sockets.fas").exists())
+        assertTrue("share 文件应被解压", File(runtimeDir, "share/maxima/5.49.0/share/lisp-utils/defsystem.lisp").exists())
     }
 
     /**
@@ -140,7 +159,10 @@ class EngineInstallerTest {
      */
     @Test
     fun installFailsClearlyWhenNativeBinaryMissing() {
+        ShadowBuild.setSupportedAbis(arrayOf("arm64-v8a"))
         val ctx = ApplicationProvider.getApplicationContext<Context>()
+        requirePackagedRuntime(ctx)
+        File(ctx.filesDir, "engine").deleteRecursively()
         val emptyNativeDir = File(ctx.cacheDir, "empty-native-libs").apply {
             deleteRecursively()
             mkdirs()
@@ -161,35 +183,11 @@ class EngineInstallerTest {
  * 模拟 AOSP 真机 AssetManager：list() 对文件路径抛 FileNotFoundException，
  * 对目录返回子项。这是与 Robolectric 行为（文件返回空数组）的关键差异。
  */
-private fun mockAospAssetManager(): AssetManager {
-    // 与 package-engine.sh 的产物保持一致：assets 只放数据，可执行文件
-    // （maxima、libecl.so）走 jniLibs，不再有 binary-ecl / additions。
-    val dirs = mapOf(
-        "engine" to listOf("init.lisp.template", "lib", "share"),
-        "engine/lib" to listOf("ecl-26.3.27", "maxima"),
-        "engine/lib/ecl-26.3.27" to listOf("encodings", "sb-bsd-sockets.fas"),
-        "engine/lib/ecl-26.3.27/encodings" to emptyList(),
-        "engine/lib/maxima" to listOf("5.49.0"),
-        "engine/lib/maxima/5.49.0" to emptyList(),
-        "engine/share" to listOf("maxima"),
-        "engine/share/maxima" to listOf("5.49.0"),
-        "engine/share/maxima/5.49.0" to listOf("share"),
-        "engine/share/maxima/5.49.0/share" to listOf("lisp-utils"),
-        "engine/share/maxima/5.49.0/share/lisp-utils" to listOf("defsystem.lisp"),
-    )
-    val files = mapOf(
-        "engine/init.lisp.template" to "template".toByteArray(),
-        "engine/lib/ecl-26.3.27/sb-bsd-sockets.fas" to "fas".toByteArray(),
-        "engine/share/maxima/5.49.0/share/lisp-utils/defsystem.lisp" to "lisp".toByteArray(),
-    )
-
+private fun mockAospAssetManager(files: Map<String, ByteArray>): AssetManager {
     val assets = Mockito.mock(AssetManager::class.java)
     Mockito.`when`(assets.list(anyString())).thenAnswer { invocation ->
         val path = invocation.getArgument<String>(0)
-        if (files.containsKey(path)) {
-            throw FileNotFoundException("$path is a file")
-        }
-        dirs[path]?.toTypedArray() ?: throw FileNotFoundException("$path does not exist")
+        throw FileNotFoundException("$path is not a directory")
     }
     Mockito.`when`(assets.open(anyString())).thenAnswer { invocation ->
         val path = invocation.getArgument<String>(0)

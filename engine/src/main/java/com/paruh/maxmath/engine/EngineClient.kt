@@ -5,109 +5,333 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.resume
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal interface EngineTransport {
+    suspend fun execute(request: CalcRequest, onEvent: (CalcEvent) -> Unit): CalcResponse
+    suspend fun cancel(requestId: String): CalcEvent
+    fun forceStop() = Unit
+}
+
+internal object CalcIpc {
+    const val ACTION = "action"
+    const val ACTION_RUN = "run"
+    const val ACTION_CANCEL = "cancel"
+    const val JSON = "json"
+    const val REQUEST_ID = "requestId"
+}
 
 /**
- * 计算客户端：轻操作在当前进程执行，重操作转发到 :engine 独立进程。
+ * Request-scoped Maxima client. All operations use :engine and have independent preparation and
+ * execution deadlines, so a lost Binder terminal can never strand the UI.
  */
-open class EngineClient(private val context: Context) {
+open class EngineClient internal constructor(
+    private val transport: EngineTransport,
+    private val prepareTimeoutMs: Long,
+    private val executionTimeoutMs: Long,
+) {
+    constructor(context: Context) : this(
+        MessengerEngineTransport(context.applicationContext),
+        PREPARE_TIMEOUT_MS,
+        EXECUTION_TIMEOUT_MS,
+    )
 
-    open suspend fun compute(request: CalcRequest): CalcResponse =
-        if (OpRegistry.isHeavy(request.task)) {
-            computeHeavy(request)
-        } else {
-            computeLight(request)
+    init {
+        require(prepareTimeoutMs > 0)
+        require(executionTimeoutMs > 0)
+    }
+
+    open suspend fun compute(request: CalcRequest): CalcResponse = compute(request) { }
+
+    open suspend fun compute(
+        request: CalcRequest,
+        onEvent: (CalcEvent) -> Unit,
+    ): CalcResponse = supervisorScope {
+        val running = CompletableDeferred<Unit>()
+        val execution = async {
+            transport.execute(request) { event ->
+                if (event is CalcEvent.Running) running.complete(Unit)
+                runCatching { onEvent(event) }
+            }
+        }
+        try {
+            val prepared = withTimeoutOrNull(prepareTimeoutMs) {
+                select<PrepareOutcome> {
+                    execution.onAwait { PrepareOutcome.Completed(it) }
+                    running.onAwait { PrepareOutcome.Running }
+                }
+            }
+            when (prepared) {
+                is PrepareOutcome.Completed -> prepared.response
+                PrepareOutcome.Running -> withTimeoutOrNull(executionTimeoutMs) {
+                    execution.await()
+                } ?: timeout(request, execution, preparing = false)
+                null -> timeout(request, execution, preparing = true)
+            }
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) {
+                withTimeoutOrNull(CANCEL_TIMEOUT_MS) { transport.cancel(request.id) }
+            }
+            throw cancelled
+        } catch (error: Exception) {
+            CalcResponse.failed(
+                request.id,
+                CalcFailure(
+                    CalcFailureCode.UNKNOWN,
+                    CalcFailureStage.RESPONSE,
+                    "计算请求失败",
+                    error.stackTraceToString().take(MAX_DETAILS),
+                ),
+            )
+        }
+    }
+
+    open suspend fun cancel(requestId: String): CalcEvent =
+        withTimeoutOrNull(CANCEL_TIMEOUT_MS) { transport.cancel(requestId) }
+            ?: CalcEvent.Failure(
+                requestId,
+                CalcFailure(
+                    CalcFailureCode.SERVICE_DISCONNECTED,
+                    CalcFailureStage.CANCELLATION,
+                    "取消请求未得到引擎确认",
+                ),
+            )
+
+    private suspend fun timeout(
+        request: CalcRequest,
+        execution: kotlinx.coroutines.Deferred<CalcResponse>,
+        preparing: Boolean,
+    ): CalcResponse {
+        execution.cancelAndJoin()
+        withContext(NonCancellable) {
+            withTimeoutOrNull(CANCEL_TIMEOUT_MS) { transport.cancel(request.id) }
+            transport.forceStop()
+        }
+        return CalcResponse.failed(
+            request.id,
+            CalcFailure(
+                if (preparing) {
+                    CalcFailureCode.PREPARATION_TIMEOUT
+                } else {
+                    CalcFailureCode.EXECUTION_TIMEOUT
+                },
+                if (preparing) CalcFailureStage.PREPARATION else CalcFailureStage.EXECUTION,
+                if (preparing) {
+                    "Maxima 引擎准备超时"
+                } else {
+                    "Maxima 计算超时"
+                },
+                "limitMs=${if (preparing) prepareTimeoutMs else executionTimeoutMs}",
+            ),
+        )
+    }
+
+    private sealed interface PrepareOutcome {
+        data class Completed(val response: CalcResponse) : PrepareOutcome
+        data object Running : PrepareOutcome
+    }
+
+    private companion object {
+        const val PREPARE_TIMEOUT_MS = 90_000L
+        const val EXECUTION_TIMEOUT_MS = 130_000L
+        const val CANCEL_TIMEOUT_MS = 5_000L
+        const val MAX_DETAILS = 16 * 1024
+    }
+}
+
+/** Android Messenger adapter. Binder failures become terminal values instead of disappearing. */
+private class MessengerEngineTransport(private val context: Context) : EngineTransport {
+
+    override suspend fun execute(
+        request: CalcRequest,
+        onEvent: (CalcEvent) -> Unit,
+    ): CalcResponse = exchange(
+        action = CalcIpc.ACTION_RUN,
+        requestId = request.id,
+        requestJson = request.toJson(),
+        onEvent = onEvent,
+    ).let { event ->
+        when (event) {
+            is CalcEvent.Done -> event.response
+            is CalcEvent.Failure -> CalcResponse.failed(request.id, event.failure)
+            is CalcEvent.Preparing,
+            is CalcEvent.Running,
+            -> CalcResponse.failed(
+                request.id,
+                CalcFailure(
+                    CalcFailureCode.PROTOCOL_ERROR,
+                    CalcFailureStage.RESPONSE,
+                    "Maxima 服务缺少终态",
+                ),
+            )
+        }
+    }
+
+    override suspend fun cancel(requestId: String): CalcEvent = exchange(
+        action = CalcIpc.ACTION_CANCEL,
+        requestId = requestId,
+        requestJson = null,
+        onEvent = {},
+    )
+
+    override fun forceStop() {
+        runCatching { context.stopService(Intent(context, EngineService::class.java)) }
+    }
+
+    private suspend fun exchange(
+        action: String,
+        requestId: String,
+        requestJson: String?,
+        onEvent: (CalcEvent) -> Unit,
+    ): CalcEvent = suspendCancellableCoroutine { continuation ->
+        val terminal = AtomicBoolean(false)
+        val bound = AtomicBoolean(false)
+        var connection: ServiceConnection? = null
+
+        fun cleanup() {
+            val current = connection
+            connection = null
+            if (current != null && bound.compareAndSet(true, false)) {
+                runCatching { context.unbindService(current) }
+            }
         }
 
-    private suspend fun computeLight(request: CalcRequest): CalcResponse =
-        withContext(Dispatchers.Default) {
-            val initError = MaximaEngine.init(context)
-            if (initError != null) {
-                return@withContext CalcResponse(id = request.id, ok = false, error = initError)
-            }
-            try {
-                MaximaEngine.run(request)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                CalcResponse(id = request.id, ok = false, error = e.message ?: "引擎未就绪")
-            }
+        fun finish(event: CalcEvent) {
+            if (!terminal.compareAndSet(false, true)) return
+            if (continuation.isActive) continuation.resume(event)
+            cleanup()
         }
 
-    private suspend fun computeHeavy(request: CalcRequest): CalcResponse =
-        suspendCancellableCoroutine { cont ->
-            val serviceIntent = Intent(context, EngineService::class.java)
-            var connection: ServiceConnection? = null
+        fun failure(code: CalcFailureCode, stage: CalcFailureStage, message: String, details: String? = null) {
+            finish(CalcEvent.Failure(requestId, CalcFailure(code, stage, message, details)))
+        }
 
-            fun cleanup() {
-                connection?.let { context.unbindService(it) }
-                connection = null
+        val reply = Messenger(Handler(Looper.getMainLooper()) { message ->
+            val raw = message.data.getString(CalcIpc.JSON)
+            val event = runCatching {
+                requireNotNull(raw) { "Missing Maxima event payload" }
+                CalcEvent.fromJson(raw).also {
+                    require(it.requestId == requestId) { "Maxima event request ID mismatch" }
+                }
+            }.getOrElse { error ->
+                failure(
+                    CalcFailureCode.PROTOCOL_ERROR,
+                    CalcFailureStage.RESPONSE,
+                    "Maxima 服务返回了无效响应",
+                    error.message,
+                )
+                return@Handler true
             }
+            when (event) {
+                is CalcEvent.Preparing,
+                is CalcEvent.Running,
+                -> if (!terminal.get()) runCatching { onEvent(event) }
+                is CalcEvent.Done,
+                is CalcEvent.Failure,
+                -> finish(event)
+            }
+            true
+        })
 
-            val replyMessenger = Messenger(HandlerProxy { msg ->
-                val json = msg.data.getString("json") ?: return@HandlerProxy
-                val response = CalcResponse.fromJson(json)
-                if (cont.isActive) cont.resume(response)
-                cleanup()
-            })
-
-            cont.invokeOnCancellation {
-                cleanup()
-                try {
-                    context.startService(
-                        Intent(context, EngineService::class.java)
-                            .setAction(EngineService.ACTION_CANCEL)
+        connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                if (binder == null) {
+                    failure(
+                        CalcFailureCode.NULL_BINDER,
+                        CalcFailureStage.BIND,
+                        "Maxima 服务返回了空 Binder",
                     )
-                } catch (_: Exception) {
+                    return
                 }
+                val message = Message.obtain().apply {
+                    data = Bundle().apply {
+                        putString(CalcIpc.ACTION, action)
+                        putString(CalcIpc.REQUEST_ID, requestId)
+                        requestJson?.let { putString(CalcIpc.JSON, it) }
+                    }
+                    replyTo = reply
+                }
+                runCatching { Messenger(binder).send(message) }
+                    .onFailure { error ->
+                        failure(
+                            CalcFailureCode.IPC_ERROR,
+                            CalcFailureStage.BIND,
+                            "无法向 Maxima 服务发送请求",
+                            error.message,
+                        )
+                    }
             }
 
-            connection = object : ServiceConnection {
-                override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                    val messenger = Messenger(binder!!)
-                    val msg = Message.obtain()
-                    val b = Bundle()
-                    b.putString("action", "eval")
-                    b.putString("json", request.toJson())
-                    msg.data = b
-                    msg.replyTo = replyMessenger
-                    try {
-                        messenger.send(msg)
-                    } catch (e: Exception) {
-                        if (cont.isActive) {
-                            cont.resume(CalcResponse(request.id, ok = false, error = e.message ?: "引擎连接失败"))
-                        }
-                        cleanup()
-                    }
-                }
-
-                override fun onServiceDisconnected(name: ComponentName?) {
-                    if (cont.isActive) {
-                        cont.resume(CalcResponse(request.id, ok = false, error = "引擎进程已断开"))
-                    }
-                    cleanup()
-                }
+            override fun onServiceDisconnected(name: ComponentName?) {
+                failure(
+                    CalcFailureCode.SERVICE_DISCONNECTED,
+                    CalcFailureStage.RESPONSE,
+                    "Maxima 服务已断开",
+                )
             }
 
-            val bound = context.bindService(serviceIntent, connection!!, Context.BIND_AUTO_CREATE)
-            if (!bound) {
-                if (cont.isActive) {
-                    cont.resume(CalcResponse(request.id, ok = false, error = "无法绑定引擎服务"))
-                }
-                cleanup()
+            override fun onBindingDied(name: ComponentName?) {
+                failure(
+                    CalcFailureCode.SERVICE_DISCONNECTED,
+                    CalcFailureStage.BIND,
+                    "Maxima 服务绑定已失效",
+                )
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                failure(
+                    CalcFailureCode.NULL_BINDER,
+                    CalcFailureStage.BIND,
+                    "Maxima 服务不可绑定",
+                )
             }
         }
 
-    private class HandlerProxy(val onMessage: (Message) -> Unit) : android.os.Handler(
-        android.os.Looper.getMainLooper()
-    ) {
-        override fun handleMessage(msg: Message) = onMessage(msg)
+        continuation.invokeOnCancellation {
+            terminal.compareAndSet(false, true)
+            cleanup()
+        }
+
+        val accepted = runCatching {
+            context.bindService(
+                Intent(context, EngineService::class.java),
+                requireNotNull(connection),
+                Context.BIND_AUTO_CREATE,
+            )
+        }.getOrElse { error ->
+            failure(
+                CalcFailureCode.BIND_FAILED,
+                CalcFailureStage.BIND,
+                "无法绑定 Maxima 服务",
+                error.message,
+            )
+            false
+        }
+        if (accepted) {
+            bound.set(true)
+            if (terminal.get()) cleanup()
+        } else if (!terminal.get()) {
+            failure(
+                CalcFailureCode.BIND_FAILED,
+                CalcFailureStage.BIND,
+                "无法绑定 Maxima 服务",
+            )
+        }
     }
 }

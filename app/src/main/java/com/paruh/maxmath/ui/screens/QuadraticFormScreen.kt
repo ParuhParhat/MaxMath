@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,7 +36,7 @@ fun QuadraticFormScreen(onBack: () -> Unit) {
     val vm: CalcViewModel = viewModel()
     val context = LocalContext.current
     val state by vm.state.collectAsState()
-    var n by rememberSaveable { mutableStateOf(2) }
+    var n by rememberSaveable { mutableIntStateOf(2) }
     var op by rememberSaveable { mutableStateOf(MatrixKind.QUAD_EXPAND) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var variables by rememberSaveable { mutableStateOf("x1,x2") }

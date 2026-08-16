@@ -42,6 +42,15 @@ jobs:
           yes | "$sdkmanager" --licenses >/dev/null || true
           "$sdkmanager" "platforms;android-36" "build-tools;36.0.0"
 
+      - name: Validate native packaging scripts
+        shell: bash
+        run: |
+          python3 native/verify-engine-apk.py --self-test
+          python3 native/verify-octave-runtime.py --lock-only
+          python3 native/verify-octave-apk.py --self-test
+          python3 native/verify-elf-page-size.py --help >/dev/null
+          bash -n native/*.sh
+
       - name: Run unit tests
         shell: bash
         run: |
@@ -57,10 +66,9 @@ jobs:
         shell: bash
         run: ./gradlew --no-daemon -Pmaxmath.buildNative=false :app:assembleDebug
 
-      # 暂不阻断：lint 从未在本仓库跑过，先让历史问题可见，基线清理干净后
-      # 去掉 continue-on-error 变成硬门禁。
+      # Lint errors are release blockers. Dependency update notices remain
+      # visible as warnings without weakening the gate.
       - name: Android Lint
-        continue-on-error: true
         shell: bash
         run: ./gradlew --no-daemon -Pmaxmath.buildNative=false :app:lintDebug
 

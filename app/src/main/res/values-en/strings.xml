@@ -4,6 +4,8 @@
     <string name="home_title">MaxMath</string>
     <string name="home_subtitle">Higher algebra &amp; plotting powered by Maxima</string>
 
+    <string name="module_console">Octave Console</string>
+    <string name="module_console_desc">MATLAB-style CLI, workspace and .m scripts</string>
     <string name="module_matrix">Matrices</string>
     <string name="module_matrix_desc">Determinant, inverse, transpose, rank, trace</string>
     <string name="module_system">Equations</string>
@@ -31,11 +33,60 @@
     <string name="expand_details">Show details</string>
     <string name="collapse_details">Hide details</string>
     <string name="copy_error">Copy error</string>
-    <string name="engine_warming_up">Starting the engine, this may take a few seconds</string>
+    <string name="engine_preparing">Preparing the Maxima engine…</string>
+    <string name="engine_cancelling">Cancelling calculation…</string>
     <string name="result_image_saved">Image generated</string>
     <string name="decrease_value">Decrease %1$s</string>
     <string name="increase_value">Increase %1$s</string>
     <string name="advanced">Advanced mode (raw Maxima syntax)</string>
+
+    <string name="console_tab_console">Console</string>
+    <string name="console_tab_workspace">Workspace</string>
+    <string name="console_tab_scripts">Scripts</string>
+    <string name="console_input_hint">Enter an Octave/MATLAB command</string>
+    <string name="console_run">Run</string>
+    <string name="console_preview">Variable preview</string>
+    <string name="console_latex">LaTeX</string>
+    <string name="console_workspace">Workspace variables (%1$d)</string>
+    <string name="console_workspace_empty">Workspace is empty</string>
+    <string name="console_refresh">Refresh</string>
+    <string name="console_clear_all">Clear</string>
+    <string name="console_delete_var">Delete variable</string>
+    <string name="console_variable_details">Variable details</string>
+    <string name="console_variable_missing">This variable no longer exists. Return and refresh the workspace.</string>
+    <string name="console_loading_variable">Loading variable…</string>
+    <string name="console_retry">Retry</string>
+    <string name="console_copy_value">Copy value</string>
+    <string name="console_preview_truncated">This variable is large, so only a summary or truncated value is shown.</string>
+    <string name="console_plot_ready">Plot generated</string>
+    <plurals name="console_plot_axes_count">
+        <item quantity="one">%1$d subplot</item>
+        <item quantity="other">%1$d subplots</item>
+    </plurals>
+    <string name="console_view_plot">View plot</string>
+    <string name="console_plot_title">Octave plot</string>
+    <string name="console_no_plot">There is no plot to view.</string>
+    <string name="console_import">Import</string>
+    <string name="console_export">Export</string>
+    <string name="console_new_script">New</string>
+    <string name="console_run_script">Run script</string>
+    <string name="console_delete_script">Delete script</string>
+    <string name="console_timeout">Timeout: </string>
+    <string name="console_symbolic_hint">The console is numeric-only in v1; symbolic commands like syms/solve/diff/int belong to the Calculus, Matrix or Polynomial modes (Maxima engine).</string>
+    <string name="console_error_line">Script error at line %1$d</string>
+    <string name="console_cursor_position">Ln %1$d/%3$d, Col %2$d</string>
+    <string name="console_starting">Starting Octave…</string>
+    <string name="console_running">Octave is running…</string>
+    <string name="console_cancelling">Cancelling, please wait…</string>
+    <string name="console_failure_install">Octave runtime installation or integrity check failed</string>
+    <string name="console_failure_link">Octave dynamic linking failed</string>
+    <string name="console_failure_start">Octave failed to start</string>
+    <string name="console_failure_timeout">Octave timed out</string>
+    <string name="console_failure_memory">Octave exceeded the 1.5 GB memory limit</string>
+    <string name="console_failure_ipc">Octave response protocol or process communication failed</string>
+    <string name="console_failure_service">Unable to connect to the Octave service</string>
+    <string name="console_failure_cancelled">Calculation cancelled</string>
+    <string name="console_failure_exited">Octave process exited unexpectedly</string>
 
     <string name="rows">Rows</string>
     <string name="cols">Columns</string>
@@ -75,8 +126,6 @@
     <string name="equations">Equations</string>
     <string name="equations_hint">e.g. x+y=1; 2x-y=3</string>
     <string name="dims">Dimension</string>
-    <string name="vector_u">Vector u</string>
-    <string name="vector_v">Vector v</string>
     <string name="vector_count">Vectors</string>
     <string name="quad_variables">Variables (default x1,x2,…)</string>
     <string name="vectors_label">u₁ … uₙ</string>
@@ -100,7 +149,6 @@
     <string name="coord_hint">Tap image for coordinates</string>
     <string name="plot_preview">Function plot</string>
 
-    <string name="engine_error">Engine not ready: %1$s</string>
 
     <string name="language">Language</string>
     <string name="language_system">Follow system</string>

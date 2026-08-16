@@ -15,6 +15,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.paruh.maxmath.engine.CalcRequest
 import com.paruh.maxmath.engine.CalcResponse
+import com.paruh.maxmath.engine.CalcEvent
 import com.paruh.maxmath.engine.EngineClient
 import com.paruh.maxmath.ui.screens.SystemScreen
 import kotlinx.coroutines.CompletableDeferred
@@ -100,7 +101,12 @@ class SystemScreenStateTest {
         androidx.test.core.app.ApplicationProvider.getApplicationContext()
     ) {
         private val gate = CompletableDeferred<Unit>()
-        override suspend fun compute(request: CalcRequest): CalcResponse {
+        override suspend fun compute(
+            request: CalcRequest,
+            onEvent: (CalcEvent) -> Unit,
+        ): CalcResponse {
+            onEvent(CalcEvent.Preparing(request.id))
+            onEvent(CalcEvent.Running(request.id))
             gate.await()
             return CalcResponse(id = request.id, ok = true)
         }
