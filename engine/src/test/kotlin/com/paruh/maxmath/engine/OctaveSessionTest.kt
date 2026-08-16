@@ -1,6 +1,7 @@
 package com.paruh.maxmath.engine
 
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.PipedInputStream
@@ -14,9 +15,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class OctaveSessionTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     @Test
     fun bootRequiresACompleteHandshake() {
@@ -223,7 +229,7 @@ class OctaveSessionTest {
         workDir = "/work",
         homeDir = "/home",
         tmpDir = "/tmp",
-        outDir = "/out",
+        outDir = File(temporaryFolder.root, "out").absolutePath,
     )
 
     private fun newSession(process: ScriptedProcess): OctaveSession = OctaveSession(
