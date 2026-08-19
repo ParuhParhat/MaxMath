@@ -18,11 +18,7 @@ object MaximaEngine {
 
     private const val EVAL_TIMEOUT_MS = 120_000L
 
-    /**
-     * 常驻 Maxima 的空闲上限。轻量操作在 UI 进程内执行，没有 EngineService
-     * 的空闲计时器兜底，若不在这一层回收，一个几十 MB 的原生子进程会跟着
-     * UI 进程一直挂到应用退出。
-     */
+    /** 常驻 Maxima 子进程的空闲回收上限；所有任务均由 :engine 服务调用。 */
     private const val IDLE_STOP_MS = 60_000L
 
     private val loadLock = Any()
@@ -50,6 +46,10 @@ object MaximaEngine {
     @Volatile
     private var installed = false
 
+    /** nativeStart 已提交启动参数；包括尚在执行冷启动握手的阶段。 */
+    @Volatile
+    private var nativeConfigured = false
+
     @Volatile
     private var engineDir: File? = null
 
@@ -59,7 +59,9 @@ object MaximaEngine {
     /** 保存启动参数；原生层按需惰性拉起常驻子进程。 */
     private external fun nativeStart(
         maximaPath: String,
+        runtimeDir: String,
         workDir: String,
+        userDir: String,
         initLisp: String,
         libDir: String,
         eclDataDir: String,
@@ -139,20 +141,56 @@ object MaximaEngine {
                 appContext = context.applicationContext
                 nativeStart(
                     install.maximaPath,
+                    install.runtimeDir,
                     install.workDir,
+                    install.userDir,
                     install.initLispPath,
                     install.libDir,
                     install.eclDataDir,
                 )
+                nativeConfigured = true
                 Log.i(
                     LOG_TAG,
-                    "engine ready: binary=${install.maximaPath} libDir=${install.libDir} " +
-                        "ecl=${install.eclDataDir}",
+                        "engine ready: binary=${install.maximaPath} libDir=${install.libDir} " +
+                        "ecl=${install.eclDataDir} runtimeId=${install.runtimeId}",
                 )
+                val handshake = verifyStartup(File(install.workDir))
+                if (handshake != null) {
+                    nativeStop()
+                    nativeConfigured = false
+                    engineDir = null
+                    appContext = null
+                    return handshake
+                }
             }
         }
         installed = true
         null
+    }
+
+    /** Verify the real Maxima search path, not merely the presence of files on disk. */
+    private fun verifyStartup(workDir: File): String? {
+        val outFile = File(workDir, "out/startup_${System.nanoTime()}.txt")
+        outFile.parentFile?.mkdirs()
+        val escaped = outFile.absolutePath.replace("\\", "\\\\").replace("\"", "\\\"")
+        val script = """
+            |with_stdout("$escaped",
+            |  errcatch(block([p,d],
+            |    p: file_search("linearalgebra"),
+            |    d: determinant(ident(3)),
+            |    print("MAXMATH_RESULT"),
+            |    print(string([p,d])),
+            |    print("MAXMATH_TEX"),
+            |    print(string(d)))))$
+        """.trimMargin()
+        val outcome = ScriptRunner.runScript(script, outFile, ::eval)
+        return if (outcome.ok && outcome.plain?.contains("linearalgebra") == true &&
+            outcome.plain.endsWith(",1]")
+        ) {
+            null
+        } else {
+            "Maxima 启动自检失败：${outcome.errorText ?: outcome.plain ?: "linearalgebra 不可用"}"
+        }
     }
 
     fun isReady(): Boolean = installed
@@ -173,20 +211,18 @@ object MaximaEngine {
     /**
      * 中止进行中的计算。
      *
-     * 必须判断 [running]：CalcViewModel/PlotViewModel 在每次发起计算前都会
-     * 无条件调一次 cancel，若不加判断，空闲的常驻子进程会在每次计算前被杀掉，
-     * 常驻也就名存实亡。
+     * 必须判断 [running]：请求级取消不能误杀一个已完成、准备复用的空闲子进程。
      */
     fun cancel() {
         // 不持有 runLock：nativeRun 可能在等待子进程，取消必须立即可达。
-        if (installed && running) {
+        if (nativeConfigured && running) {
             nativeCancel()
         }
     }
 
     fun stop() {
         synchronized(runLock) {
-            if (installed) {
+            if (nativeConfigured) {
                 nativeStop()
             }
         }

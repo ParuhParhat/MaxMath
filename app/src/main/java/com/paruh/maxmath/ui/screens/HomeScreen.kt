@@ -39,8 +39,8 @@ import androidx.compose.ui.res.stringResource
 import com.paruh.maxmath.R
 import com.paruh.maxmath.ui.AppLanguage
 import com.paruh.maxmath.ui.AppLocale
-import com.paruh.maxmath.ui.ModeIcons
 import com.paruh.maxmath.ui.Routes
+import com.paruh.maxmath.ui.icons.AppIcons
 import com.paruh.maxmath.ui.theme.Sizing
 import com.paruh.maxmath.ui.theme.Spacing
 
@@ -52,13 +52,14 @@ private data class ModuleEntry(
 )
 
 private val modules = listOf(
-    ModuleEntry(Routes.MATRIX, ModeIcons.Matrix, R.string.module_matrix, R.string.module_matrix_desc),
-    ModuleEntry(Routes.SYSTEM, ModeIcons.Equations, R.string.module_system, R.string.module_system_desc),
-    ModuleEntry(Routes.POLYNOMIAL, ModeIcons.Polynomial, R.string.module_polynomial, R.string.module_polynomial_desc),
-    ModuleEntry(Routes.VECTOR, ModeIcons.Vector, R.string.module_vector, R.string.module_vector_desc),
-    ModuleEntry(Routes.QUADRATIC, ModeIcons.Quadratic, R.string.module_quadratic, R.string.module_quadratic_desc),
-    ModuleEntry(Routes.CALCULUS, ModeIcons.Calculus, R.string.module_calculus, R.string.module_calculus_desc),
-    ModuleEntry(Routes.PLOT, ModeIcons.Plot, R.string.module_plot, R.string.module_plot_desc),
+    ModuleEntry(Routes.CONSOLE, AppIcons.Module.Console, R.string.module_console, R.string.module_console_desc),
+    ModuleEntry(Routes.MATRIX, AppIcons.Module.Matrix, R.string.module_matrix, R.string.module_matrix_desc),
+    ModuleEntry(Routes.SYSTEM, AppIcons.Module.Equations, R.string.module_system, R.string.module_system_desc),
+    ModuleEntry(Routes.POLYNOMIAL, AppIcons.Module.Polynomial, R.string.module_polynomial, R.string.module_polynomial_desc),
+    ModuleEntry(Routes.VECTOR, AppIcons.Module.Vector, R.string.module_vector, R.string.module_vector_desc),
+    ModuleEntry(Routes.QUADRATIC, AppIcons.Module.Quadratic, R.string.module_quadratic, R.string.module_quadratic_desc),
+    ModuleEntry(Routes.CALCULUS, AppIcons.Module.Calculus, R.string.module_calculus, R.string.module_calculus_desc),
+    ModuleEntry(Routes.PLOT, AppIcons.Module.Plot, R.string.module_plot, R.string.module_plot_desc),
 )
 
 @Composable
@@ -106,7 +107,7 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
                             // 这里再给 description 会让读屏重复播报。
                             contentDescription = null,
                             modifier = Modifier.size(Sizing.moduleIcon),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.tertiary,
                         )
                         Spacer(Modifier.width(Spacing.l))
                         Column {
@@ -136,7 +137,7 @@ private fun LanguageMenu() {
             modifier = Modifier.testTag("language_menu_button"),
         ) {
             Icon(
-                ModeIcons.LanguageGlobe,
+                AppIcons.Navigation.Language,
                 contentDescription = stringResource(R.string.language),
                 tint = MaterialTheme.colorScheme.onSurface,
             )
@@ -145,6 +146,17 @@ private fun LanguageMenu() {
             AppLanguage.entries.forEach { language ->
                 DropdownMenuItem(
                     text = { Text(stringResource(language.labelRes)) },
+                    trailingIcon = if (current == language) {
+                        {
+                            Icon(
+                                AppIcons.Status.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(Sizing.iconSmall),
+                            )
+                        }
+                    } else {
+                        null
+                    },
                     onClick = {
                         expanded = false
                         if (current != language) {

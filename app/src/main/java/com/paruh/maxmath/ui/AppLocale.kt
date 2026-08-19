@@ -4,11 +4,12 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.annotation.StringRes
+import androidx.core.content.edit
 import com.paruh.maxmath.R
 import java.util.Locale
 
 /** 应用内可选语言。 */
-enum class AppLanguage(@StringRes val labelRes: Int, val code: String) {
+enum class AppLanguage(@param:StringRes val labelRes: Int, val code: String) {
     SYSTEM(R.string.language_system, "system"),
     ZH(R.string.language_zh, "zh"),
     EN(R.string.language_en, "en"),
@@ -30,10 +31,9 @@ object AppLocale {
             ?: AppLanguage.SYSTEM
 
     fun set(context: Context, value: AppLanguage) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_LOCALE, value.code)
-            .apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putString(KEY_LOCALE, value.code)
+        }
     }
 
     /** 返回应用了所选语言的 base context；跟随系统时原样返回。 */

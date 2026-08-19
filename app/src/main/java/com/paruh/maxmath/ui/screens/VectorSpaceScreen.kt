@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,8 +35,8 @@ fun VectorSpaceScreen(onBack: () -> Unit) {
     val vm: CalcViewModel = viewModel()
     val context = LocalContext.current
     val state by vm.state.collectAsState()
-    var dims by rememberSaveable { mutableStateOf(2) }
-    var count by rememberSaveable { mutableStateOf(2) }
+    var dims by rememberSaveable { mutableIntStateOf(2) }
+    var count by rememberSaveable { mutableIntStateOf(2) }
     var op by rememberSaveable { mutableStateOf(VectorKind.INNER) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var cells by rememberSaveable(stateSaver = MatrixCellsSaver) {

@@ -5,7 +5,7 @@ import com.paruh.maxmath.ui.plot.gl.GlViewState
 
 /**
  * GL 绘图手势 → 视图状态换算（纯函数，可单测）。
- * 3D：单指拖动旋转（上下方向与屏幕一致：上移 = 仰角增大）、双指捏合缩放；
+ * 3D：单指拖动旋转（物体跟随手指方向）、双指捏合缩放；
  * 等高线：拖动平移、捏合缩放。
  */
 object GlGestureMath {
@@ -15,10 +15,19 @@ object GlGestureMath {
     private const val MAX_ZOOM = 8f
 
     fun apply3d(state: GlViewState, pan: Offset, zoom: Float): GlViewState = state.copy(
-        azimuthDeg = state.azimuthDeg + pan.x * DEGREES_PER_PIXEL,
-        elevationDeg = (state.elevationDeg - pan.y * DEGREES_PER_PIXEL).coerceIn(0f, 180f),
+        azimuthDeg = wrapDegrees(state.azimuthDeg + pan.x * DEGREES_PER_PIXEL),
+        elevationDeg = wrapDegrees(state.elevationDeg + pan.y * DEGREES_PER_PIXEL),
         zoom = (state.zoom * zoom).coerceIn(MIN_ZOOM, MAX_ZOOM),
     )
+
+    /**
+     * 把欧拉角限制到一个稳定周期，但不设置旋转端点。
+     * 旧实现把仰角夹在 0..180 度，手指到达两端后继续拖动不会再有响应。
+     */
+    internal fun wrapDegrees(value: Float): Float {
+        val wrapped = (value + 180f) % 360f
+        return (if (wrapped < 0f) wrapped + 360f else wrapped) - 180f
+    }
 
     fun applyContour(state: GlViewState, pan: Offset, zoom: Float, imgW: Float, imgH: Float): GlViewState =
         state.copy(

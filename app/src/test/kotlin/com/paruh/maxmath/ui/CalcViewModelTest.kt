@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.paruh.maxmath.engine.CalcRequest
 import com.paruh.maxmath.engine.CalcResponse
 import com.paruh.maxmath.engine.CalcResult
+import com.paruh.maxmath.engine.CalcEvent
 import com.paruh.maxmath.engine.EngineClient
 import com.paruh.maxmath.engine.SimplifyTask
 import kotlinx.coroutines.CompletableDeferred
@@ -145,7 +146,12 @@ class CalcViewModelTest {
         @Volatile
         private var gate = CompletableDeferred<Unit>()
 
-        override suspend fun compute(request: CalcRequest): CalcResponse {
+        override suspend fun compute(
+            request: CalcRequest,
+            onEvent: (CalcEvent) -> Unit,
+        ): CalcResponse {
+            onEvent(CalcEvent.Preparing(request.id))
+            onEvent(CalcEvent.Running(request.id))
             gate.await()
             return CalcResponse(
                 id = request.id,
@@ -153,6 +159,9 @@ class CalcViewModelTest {
                 result = CalcResult(tex = "2x", plain = "2*x"),
             )
         }
+
+        override suspend fun cancel(requestId: String): CalcEvent =
+            CalcEvent.Done(requestId, CalcResponse(requestId, ok = false))
 
         /** 开一道新门闩，让下一次 compute 重新挂起。 */
         fun reopen() {

@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,7 @@ plugins {
 }
 
 val buildNative = (project.findProperty("maxmath.buildNative") as String?) != "false"
+val configuredBuildPython = providers.environmentVariable("MAXMATH_BUILD_PYTHON")
 
 android {
     namespace = "com.paruh.maxmath.engine"
@@ -45,8 +48,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
+    lint {
+        // The containing app intentionally supports only its complete arm64 runtime.
+        disable += "ChromeOsAbiSupport"
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -56,6 +66,9 @@ android {
 chaquopy {
     defaultConfig {
         version = "3.10"
+        configuredBuildPython.orNull
+            ?.takeIf { it.isNotBlank() }
+            ?.let { buildPython(it) }
         pip {
             install("matplotlib==3.6.0")
             install("numpy==1.23.3")

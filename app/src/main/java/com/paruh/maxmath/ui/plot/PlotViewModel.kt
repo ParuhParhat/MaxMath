@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.paruh.maxmath.engine.CalcRequest
 import com.paruh.maxmath.engine.CalcResponse
 import com.paruh.maxmath.engine.EngineClient
-import com.paruh.maxmath.engine.MaximaEngine
 import com.paruh.maxmath.engine.PlotAnnotations
 import com.paruh.maxmath.engine.PlotKind
 import com.paruh.maxmath.engine.PlotTask
@@ -54,10 +53,11 @@ class EnginePlotEngine(context: Context) : PlotEngine {
  */
 class PlotViewModel(
     private val engine: PlotEngine,
-    private val context: Context,
+    context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
+    private val resources = context.applicationContext.resources
     private val _state = MutableStateFlow(PlotUiState())
     val state: StateFlow<PlotUiState> = _state.asStateFlow()
 
@@ -84,9 +84,6 @@ class PlotViewModel(
         job?.cancel()
         // 迟到的重采样会把用户刚输入的范围盖回旧值。
         resampleJob?.cancel()
-        if (task.kind == PlotKind.PLOT_2D) {
-            MaximaEngine.cancel()
-        }
         // 只改入口状态，不清空图像：重绘期间上一张图继续留在屏幕上。
         // 完成时 regenerate2d/regenerateGl 仍整体赋值一个新的 PlotUiState，
         // 这正是 2D↔3D 切换能丢掉另一种模式残留产物的原因，不要改成 copy。
@@ -103,7 +100,6 @@ class PlotViewModel(
     fun cancel() {
         job?.cancel()
         resampleJob?.cancel()
-        MaximaEngine.cancel()
         _state.update { it.copy(loading = false) }
     }
 
@@ -124,7 +120,7 @@ class PlotViewModel(
         } catch (e: Exception) {
             _state.value = PlotUiState(
                 loading = false,
-                error = e.message ?: context.getString(R.string.error_plot_failed),
+                error = e.message ?: resources.getString(R.string.error_plot_failed),
             )
             return
         }
@@ -139,7 +135,7 @@ class PlotViewModel(
         } else {
             PlotUiState(
                 loading = false,
-                error = response.error ?: context.getString(R.string.error_plot_failed),
+                error = response.error ?: resources.getString(R.string.error_plot_failed),
             )
         }
     }
@@ -157,7 +153,7 @@ class PlotViewModel(
         val range = parseRange(task).getOrElse { e ->
             _state.value = PlotUiState(
                 loading = false,
-                error = e.message ?: context.getString(R.string.error_plot_params_invalid),
+                error = e.message ?: resources.getString(R.string.error_plot_params_invalid),
             )
             return
         }
@@ -204,9 +200,9 @@ class PlotViewModel(
     private fun parseRange(task: PlotTask): Result<PlotRange> = runCatching {
         fun number(raw: String, invalidRes: Int): Double =
             raw.trim().toDoubleOrNull()
-                ?: throw IllegalArgumentException(context.getString(invalidRes, raw.trim()))
+                ?: throw IllegalArgumentException(resources.getString(invalidRes, raw.trim()))
         fun greaterThan(large: Double, small: Double, orderRes: Int) {
-            require(large > small) { context.getString(orderRes) }
+            require(large > small) { resources.getString(orderRes) }
         }
         val xMin = number(task.xMin, R.string.error_plot_xmin_invalid)
         val xMax = number(task.xMax, R.string.error_plot_xmax_invalid)
@@ -218,7 +214,7 @@ class PlotViewModel(
     }
 
     private fun expressionError(e: Exception): String =
-        context.getString(R.string.error_plot_expression_invalid, e.message ?: "")
+        resources.getString(R.string.error_plot_expression_invalid, e.message ?: "")
 
     private fun annotationsFrom(extra: JSONObject?): PlotAnnotations {
         // 引擎标注是辅助信息：格式异常时降级为空标注，绝不能让整张图失败。

@@ -1,0 +1,15 @@
+# Reproducible sources for Termux libraries which are rebuilt because the
+# official binary packages currently contain 4 KiB-aligned PT_LOAD segments.
+schemaVersion=1
+abi=arm64-v8a
+androidApi=26
+ndkVersion=27.2.12479018
+pageSize=16384
+complexMathVersion=android-8.1.0_r81
+complexMathUrl=https://android.googlesource.com/platform/bionic/+archive/android-8.1.0_r81/libm/upstream-netbsd/lib/libm/complex.tar.gz
+complexMathSha256=89a625a8cf53a6c6a462a46109a5776ae0db273daedcfffc5931c5cdda808a57
+complexMathNamespaceUrl=https://android.googlesource.com/platform/bionic/+archive/android-8.1.0_r81/libm/upstream-netbsd/lib/libm/src.tar.gz
+complexMathNamespaceSha256=cd87146c515954c97d0f5508dbbfd332792b19443cbd1ffac6943cf8ec768f46
+libwebpVersion=1.6.0-rc1
+libwebpUrl=https://codeload.github.com/webmproject/libwebp/tar.gz/refs/tags/v1.6.0-rc1
+libwebpSha256=a8822fbd36e43fa1e5a83a7104d86c5be8692cee1e323d57030b5562ef884a8a

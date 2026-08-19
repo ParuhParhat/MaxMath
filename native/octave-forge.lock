@@ -1,0 +1,10 @@
+# GNU Octave package sources bundled with the arm64 runtime.
+schemaVersion=1
+abi=arm64-v8a
+octaveVersion=11.3.0
+octaveApiVersion=api-v61
+ndkVersion=27.2.12479018
+packageCount=2
+packages:
+control	4.2.3	control-4.2.3.tar.gz	https://github.com/gnu-octave/pkg-control/releases/download/control-4.2.3/control-4.2.3.tar.gz	b281350217322fb1ff5dcdef1d0f8f4d1daaa8d9ed656f2ed76d409d27d46455
+signal	1.4.8	signal-1.4.8.tar.gz	https://github.com/gnu-octave/octave-signal/releases/download/1.4.8/signal-1.4.8.tar.gz	f5989b4f148e6f5b696a7b7ceee8c610140acf6084eb3e7eafbf0eb38df79a33

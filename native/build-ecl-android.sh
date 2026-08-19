@@ -53,7 +53,7 @@ export AR="$TOOLCHAIN/bin/llvm-ar"
 export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
 export ECL_TO_RUN="$DIST/ecl-host/bin/ecl"
 export CFLAGS="-O2 -fPIC"
-export LDFLAGS="-fPIC"
+export LDFLAGS="-fPIC -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 
 if [ -f "src/util/$CROSS_CONFIG" ]; then
   CROSS_ARG="--with-cross-config=$PWD/src/util/$CROSS_CONFIG"
@@ -69,6 +69,9 @@ fi
   $CROSS_ARG
 make -j"$(nproc)"
 make install
+
+"$TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$OUT/lib/libecl.so"
+python3 "$ROOT/native/verify-elf-page-size.py" --page-size 16384 "$OUT/lib/libecl.so"
 
 echo "Android ECL（$ABI）已安装到 $OUT"
 ls "$OUT/lib" | head

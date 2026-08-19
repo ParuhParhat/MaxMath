@@ -9,24 +9,28 @@ import org.junit.Test
 class GlGestureMathTest {
 
     @Test
-    fun `3d drag up increases elevation`() {
+    fun `3d drag up rotates the object upward`() {
         val state = GlViewState(kind = GlPlotKind.SURFACE, azimuthDeg = 60f, elevationDeg = 30f)
         val next = GlGestureMath.apply3d(state, pan = Offset(0f, -10f), zoom = 1f)
-        assertEquals(32f, next.elevationDeg, 1e-4f)
-    }
-
-    @Test
-    fun `3d drag down decreases elevation`() {
-        val state = GlViewState(kind = GlPlotKind.SURFACE, azimuthDeg = 60f, elevationDeg = 30f)
-        val next = GlGestureMath.apply3d(state, pan = Offset(0f, 10f), zoom = 1f)
         assertEquals(28f, next.elevationDeg, 1e-4f)
     }
 
     @Test
-    fun `3d elevation clamps to valid range`() {
-        val state = GlViewState(kind = GlPlotKind.SURFACE, elevationDeg = 5f)
-        assertEquals(0f, GlGestureMath.apply3d(state, Offset(0f, 100f), 1f).elevationDeg, 1e-4f)
-        assertEquals(180f, GlGestureMath.apply3d(state, Offset(0f, -1000f), 1f).elevationDeg, 1e-4f)
+    fun `3d drag down rotates the object downward`() {
+        val state = GlViewState(kind = GlPlotKind.SURFACE, azimuthDeg = 60f, elevationDeg = 30f)
+        val next = GlGestureMath.apply3d(state, pan = Offset(0f, 10f), zoom = 1f)
+        assertEquals(32f, next.elevationDeg, 1e-4f)
+    }
+
+    @Test
+    fun `3d elevation wraps through former dead angles`() {
+        val nearBottom = GlViewState(kind = GlPlotKind.SURFACE, elevationDeg = 179f)
+        val pastBottom = GlGestureMath.apply3d(nearBottom, Offset(0f, 50f), 1f)
+        assertEquals(-171f, pastBottom.elevationDeg, 1e-4f)
+
+        val nearTop = GlViewState(kind = GlPlotKind.SURFACE, elevationDeg = -179f)
+        val pastTop = GlGestureMath.apply3d(nearTop, Offset(0f, -50f), 1f)
+        assertEquals(171f, pastTop.elevationDeg, 1e-4f)
     }
 
     @Test

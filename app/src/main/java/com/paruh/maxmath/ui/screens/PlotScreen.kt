@@ -61,10 +61,12 @@ import com.paruh.maxmath.engine.PlotKind
 import com.paruh.maxmath.engine.PlotTask
 import com.paruh.maxmath.ui.CalcUiState
 import com.paruh.maxmath.ui.components.ComputeActionRow
+import com.paruh.maxmath.ui.components.FeedbackTextButton
 import com.paruh.maxmath.ui.components.ModuleScaffold
 import com.paruh.maxmath.ui.components.NumberField
 import com.paruh.maxmath.ui.components.OpChipRow
 import com.paruh.maxmath.ui.components.ResultCard
+import com.paruh.maxmath.ui.icons.AppIcons
 import com.paruh.maxmath.ui.theme.LocalPlotPalette
 import com.paruh.maxmath.ui.theme.Sizing
 import com.paruh.maxmath.ui.theme.Spacing
@@ -281,11 +283,19 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
             onCompute = { regenerate() },
             onCancel = vm::cancel,
             computeLabel = stringResource(R.string.regenerate),
+            computeIcon = AppIcons.Action.Regenerate,
         )
         // 刻意保持原样传 CalcUiState(loading, error)：response 恒为 null，
         // 绘图页复用的就是这张标准进度/错误卡片，PlotScreenStateTest 盯着这点。
         ResultCard(
-            state = CalcUiState(loading = state.loading, error = state.error),
+            state = CalcUiState(
+                activity = if (state.loading) {
+                    com.paruh.maxmath.ui.CalcActivity.Running("plot")
+                } else {
+                    com.paruh.maxmath.ui.CalcActivity.Idle
+                },
+                error = state.error,
+            ),
             onCopyTex = {},
             onCopyPlain = {},
         )
@@ -461,9 +471,11 @@ fun PlotScreen(onBack: () -> Unit, viewModelOverride: PlotViewModel? = null) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            TextButton(onClick = { saveCurrent() }) {
-                Text(stringResource(R.string.save_png))
-            }
+            FeedbackTextButton(
+                label = stringResource(R.string.save_png),
+                onClick = { saveCurrent() },
+                icon = AppIcons.Action.SaveImage,
+            )
             if (mode == PlotKind.PLOT_2D) {
                 TextButton(onClick = { touchCoord = null }) {
                     Text(stringResource(R.string.coord_hint))
