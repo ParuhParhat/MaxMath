@@ -75,6 +75,12 @@ internal data class OctaveRuntimeManifest(
                 sourcePackages.singleOrNull { it.name == "octave" }?.version == OCTAVE_PACKAGE_VERSION
             ) { "Octave source package version is missing or inconsistent" }
             require(sourcePackages.any { it.name == "libc++" }) { "libc++ source package is missing" }
+            require(sourcePackages.singleOrNull { it.name == "control" }?.version == CONTROL_VERSION) {
+                "Octave control package is missing or inconsistent"
+            }
+            require(sourcePackages.singleOrNull { it.name == "signal" }?.version == SIGNAL_VERSION) {
+                "Octave signal package is missing or inconsistent"
+            }
             val cxxRuntime = parseCxxRuntime(obj)
             require(sourcePackages.single { it.name == "libc++" }.version == cxxRuntime.packageVersion) {
                 "C++ runtime package provenance does not match sourcePackages"
@@ -185,6 +191,8 @@ internal data class OctaveRuntimeManifest(
         const val SUPPORTED_ABI = "arm64-v8a"
         const val SCHEMA_VERSION = 1
         const val SUPPORTED_BRIDGE_VERSION = 1
+        const val CONTROL_VERSION = "4.2.3"
+        const val SIGNAL_VERSION = "1.4.8"
         private const val MAX_SAFE_JSON_INTEGER = 9_007_199_254_740_991L
     }
 }

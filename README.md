@@ -25,9 +25,9 @@ engine processes.
 ## Features
 
 - Octave console: MATLAB-style command line, workspace browser, .m script
-  editing/import/export, interactive plot/plot3/surf/contour/subplot/colormap/
-  colorbar rendering and a LaTeX toggle for results (numeric engine is the
-  Termux build of GNU Octave 11.3.0, fully offline)
+  editing/import/export, interactive plot/plot3/surf/contour/stem/imagesc/
+  subplot/colormap/colorbar rendering, and bundled Signal 1.4.8 tools such as
+  `hilbert`, `butter`, `filtfilt` and `findpeaks` (fully offline)
 - Matrices: determinant, inverse, transpose, rank, trace, eigenvalues, and eigenvectors
 - Systems of equations: natural syntax such as `x+y=1; 2x-y=3`, plus raw Maxima input
 - Polynomials: factorization, greatest common divisor, root finding, expansion, and simplification
@@ -146,10 +146,15 @@ Recreate and package the runtime with:
 ~~~bash
 ./native/download-octave-termux.sh arm64-v8a
 ./native/build-octave-16k-overrides.sh
+./native/download-octave-forge.sh
+./native/build-octave-forge-android.sh arm64-v8a
 ./native/package-octave-engine.sh arm64-v8a
 ~~~
 
 The download step rebuilds a clean stage from only the locked archives. The
+Forge steps verify and cross-compile the pinned GNU Octave Signal 1.4.8 package
+and its Control 4.2.3 dependency. Signal is registered and loaded at engine
+startup, so its common functions are available without a network install. The
 packager follows `DT_NEEDED` from the CLI entry and arm64 `.oct` modules, keeps
 the matching Termux `libc++_shared.so`, removes stale/non-arm64 Octave assets,
 verifies the complete payload before transactionally switching it, and writes a

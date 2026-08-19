@@ -28,7 +28,10 @@ function maxmath_flush(outfile, request_id)
     o.lines3d = a.lines3d;
     o.surfaces = a.surfaces;
     o.contours = a.contours;
+    o.images = a.images;
     o.texts = a.texts;
+    o.clim = a.clim;
+    o.ydirection = a.ydirection;
     o.view = a.view;
     o.colormap = s.colormap;
     o.colorbar = s.colorbar;

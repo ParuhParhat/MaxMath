@@ -10,7 +10,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,12 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +49,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -78,7 +76,7 @@ import com.paruh.maxmath.R
 import com.paruh.maxmath.engine.CalcResponse
 import com.paruh.maxmath.ui.CalcUiState
 import com.paruh.maxmath.ui.CalcActivity
-import com.paruh.maxmath.ui.ModeIcons
+import com.paruh.maxmath.ui.icons.AppIcons
 import com.paruh.maxmath.ui.theme.MathMonoStyle
 import com.paruh.maxmath.ui.theme.Sizing
 import com.paruh.maxmath.ui.theme.Spacing
@@ -90,6 +88,9 @@ import com.paruh.maxmath.ui.theme.Spacing
  * 而这个需求只有 ResultSection 关心，没必要让八个调用点都接一个参数。
  */
 val LocalModuleScrollState = compositionLocalOf<ScrollState?> { null }
+
+internal const val FEEDBACK_ICON_IDLE_TAG = "feedback_icon_idle"
+internal const val FEEDBACK_ICON_SUCCESS_TAG = "feedback_icon_success"
 
 @Composable
 fun ModuleScaffold(
@@ -110,7 +111,7 @@ fun ModuleScaffold(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            AppIcons.Navigation.Back,
                             contentDescription = stringResource(R.string.back),
                         )
                     }
@@ -217,7 +218,7 @@ fun Stepper(
             onClick = { onChange((value - 1).coerceAtLeast(min)) },
             enabled = value > min,
         ) {
-            Icon(ModeIcons.Minus, contentDescription = stringResource(R.string.decrease_value, label))
+            Icon(AppIcons.Action.Remove, contentDescription = stringResource(R.string.decrease_value, label))
         }
         Text(
             value.toString(),
@@ -229,7 +230,7 @@ fun Stepper(
             onClick = { onChange((value + 1).coerceAtMost(max)) },
             enabled = value < max,
         ) {
-            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.increase_value, label))
+            Icon(AppIcons.Action.Add, contentDescription = stringResource(R.string.increase_value, label))
         }
     }
 }
@@ -297,6 +298,60 @@ fun AdvancedSwitch(
         Text(stringResource(R.string.advanced), style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.width(Spacing.s))
         Switch(checked = advanced, onCheckedChange = onAdvancedChange)
+    }
+}
+
+/**
+ * Text action with short-lived visual confirmation. The label remains stable so
+ * accessibility and layout do not jump; only the leading icon changes shape.
+ */
+@Composable
+fun FeedbackTextButton(
+    label: String,
+    onClick: () -> Unit,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    feedbackIcon: ImageVector = AppIcons.Status.Success,
+) {
+    var feedbackToken by remember { mutableIntStateOf(0) }
+    var showingFeedback by remember { mutableStateOf(false) }
+    LaunchedEffect(feedbackToken) {
+        if (feedbackToken == 0) return@LaunchedEffect
+        delay(1_400)
+        showingFeedback = false
+    }
+    TextButton(
+        onClick = {
+            onClick()
+            showingFeedback = true
+            feedbackToken++
+        },
+        modifier = modifier,
+    ) {
+        FeedbackActionIcon(showingFeedback, icon, feedbackIcon)
+        Spacer(Modifier.width(Spacing.xs))
+        Text(label)
+    }
+}
+
+@Composable
+internal fun FeedbackActionIcon(
+    showingFeedback: Boolean,
+    icon: ImageVector,
+    feedbackIcon: ImageVector = AppIcons.Status.Success,
+) {
+    Crossfade(
+        targetState = showingFeedback,
+        animationSpec = tween(durationMillis = 120),
+        label = "feedbackActionIcon",
+    ) { confirmed ->
+        Icon(
+            if (confirmed) feedbackIcon else icon,
+            contentDescription = null,
+            modifier = Modifier
+                .size(Sizing.iconSmall)
+                .testTag(if (confirmed) FEEDBACK_ICON_SUCCESS_TAG else FEEDBACK_ICON_IDLE_TAG),
+        )
     }
 }
 
@@ -379,7 +434,7 @@ private fun ErrorCard(message: String) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    Icons.Default.Warning,
+                    AppIcons.Status.Warning,
                     contentDescription = null,
                     modifier = Modifier.size(Sizing.iconSmall),
                 )
@@ -393,12 +448,18 @@ private fun ErrorCard(message: String) {
                     onClick = { expanded = !expanded },
                     modifier = Modifier.testTag("error_expand_toggle"),
                 ) {
-                    Icon(
-                        if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = stringResource(
-                            if (expanded) R.string.collapse_details else R.string.expand_details,
-                        ),
-                    )
+                    Crossfade(
+                        targetState = expanded,
+                        animationSpec = tween(durationMillis = 120),
+                        label = "errorDetailIcon",
+                    ) { isExpanded ->
+                        Icon(
+                            if (isExpanded) AppIcons.Status.Collapse else AppIcons.Status.Expand,
+                            contentDescription = stringResource(
+                                if (isExpanded) R.string.collapse_details else R.string.expand_details,
+                            ),
+                        )
+                    }
                 }
             }
             if (expanded) {
@@ -411,9 +472,11 @@ private fun ErrorCard(message: String) {
                         .heightIn(max = Sizing.errorBodyMax)
                         .verticalScroll(rememberScrollState()),
                 )
-                TextButton(onClick = { copyToClipboard(context, "error", message) }) {
-                    Text(stringResource(R.string.copy_error))
-                }
+                FeedbackTextButton(
+                    label = stringResource(R.string.copy_error),
+                    onClick = { copyToClipboard(context, "error", message) },
+                    icon = AppIcons.Action.Copy,
+                )
             } else {
                 Text(
                     message.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
@@ -456,10 +519,18 @@ private fun ResultContent(
             HorizontalDivider()
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 tex?.let {
-                    TextButton(onClick = { onCopyTex(tex) }) { Text(stringResource(R.string.copy_tex)) }
+                    FeedbackTextButton(
+                        label = stringResource(R.string.copy_tex),
+                        onClick = { onCopyTex(tex) },
+                        icon = AppIcons.Action.Copy,
+                    )
                 }
                 plain?.let {
-                    TextButton(onClick = { onCopyPlain(plain) }) { Text(stringResource(R.string.copy_plain)) }
+                    FeedbackTextButton(
+                        label = stringResource(R.string.copy_plain),
+                        onClick = { onCopyPlain(plain) },
+                        icon = AppIcons.Action.Copy,
+                    )
                 }
             }
         }

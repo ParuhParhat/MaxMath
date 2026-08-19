@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -22,11 +20,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.paruh.maxmath.R
 import com.paruh.maxmath.ui.CalcUiState
+import com.paruh.maxmath.ui.icons.AppIcons
 import com.paruh.maxmath.ui.theme.Sizing
 import com.paruh.maxmath.ui.theme.Spacing
 
@@ -47,6 +47,7 @@ fun ComputeActionRow(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     computeLabel: String = stringResource(R.string.compute),
+    computeIcon: ImageVector = AppIcons.Action.Compute,
 ) {
     Row(
         modifier = modifier,
@@ -54,6 +55,12 @@ fun ComputeActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Button(onClick = onCompute, enabled = !loading) {
+            Icon(
+                computeIcon,
+                contentDescription = null,
+                modifier = Modifier.size(Sizing.iconSmall),
+            )
+            Spacer(Modifier.width(Spacing.xs))
             Text(computeLabel)
         }
         AnimatedVisibility(visible = loading) {
@@ -62,7 +69,7 @@ fun ComputeActionRow(
                 modifier = Modifier.testTag("cancel_button"),
             ) {
                 Icon(
-                    Icons.Default.Close,
+                    AppIcons.Action.Stop,
                     contentDescription = null,
                     modifier = Modifier.size(Sizing.iconSmall),
                 )
@@ -114,6 +121,7 @@ fun ComputeSection(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     computeLabel: String = stringResource(R.string.compute),
+    computeIcon: ImageVector = AppIcons.Action.Compute,
 ) {
     Column(
         modifier = modifier,
@@ -124,6 +132,7 @@ fun ComputeSection(
             onCompute = onCompute,
             onCancel = onCancel,
             computeLabel = computeLabel,
+            computeIcon = computeIcon,
         )
         ResultSection(state)
     }

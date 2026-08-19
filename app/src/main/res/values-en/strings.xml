@@ -45,6 +45,8 @@
     <string name="console_tab_scripts">Scripts</string>
     <string name="console_input_hint">Enter an Octave/MATLAB command</string>
     <string name="console_run">Run</string>
+    <string name="console_history_previous">Previous command</string>
+    <string name="console_history_next">Next command</string>
     <string name="console_preview">Variable preview</string>
     <string name="console_latex">LaTeX</string>
     <string name="console_workspace">Workspace variables (%1$d)</string>

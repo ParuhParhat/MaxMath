@@ -205,6 +205,16 @@ class OctaveInstallerTest {
                             .put("version", "29")
                             .put("filename", "libcxx.deb")
                             .put("sha256", "b".repeat(64)),
+                        JSONObject()
+                            .put("name", "control")
+                            .put("version", "4.2.3")
+                            .put("filename", "control.tar.gz")
+                            .put("sha256", "c".repeat(64)),
+                        JSONObject()
+                            .put("name", "signal")
+                            .put("version", "1.4.8")
+                            .put("filename", "signal.tar.gz")
+                            .put("sha256", "d".repeat(64)),
                     ),
                 ),
             )

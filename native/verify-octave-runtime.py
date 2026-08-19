@@ -199,6 +199,50 @@ def parse_lock(path: Path) -> RuntimeLock:
     )
 
 
+def parse_forge_lock(path: Path) -> tuple[LockedPackage, ...]:
+    metadata: dict[str, str] = {}
+    packages: list[LockedPackage] = []
+    in_packages = False
+    for line_number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line == "packages:":
+            in_packages = True
+            continue
+        if not in_packages:
+            if "=" not in line:
+                fail(f"{path}:{line_number}: expected key=value")
+            key, value = line.split("=", 1)
+            metadata[key] = value
+            continue
+        fields = raw.split("\t")
+        if len(fields) != 5:
+            fail(f"{path}:{line_number}: Forge rows require 5 tab-separated fields")
+        name, version, filename, url, digest = fields
+        if not url.startswith("https://github.com/gnu-octave/"):
+            fail(f"{path}:{line_number}: Forge source must use the official GNU Octave GitHub org")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            fail(f"{path}:{line_number}: invalid SHA-256 for {name}")
+        packages.append(LockedPackage(name, version, filename, digest))
+    required = {"schemaVersion", "abi", "octaveVersion", "octaveApiVersion", "packageCount"}
+    missing = sorted(required - metadata.keys())
+    if missing:
+        fail(f"{path}: missing Forge lock metadata: {', '.join(missing)}")
+    if metadata["schemaVersion"] != "1" or metadata["abi"] != EXPECTED_ABI:
+        fail(f"{path}: Forge lock must use schema 1 arm64-v8a")
+    if metadata["octaveVersion"] != "11.3.0" or metadata["octaveApiVersion"] != "api-v61":
+        fail(f"{path}: Forge lock is incompatible with Octave 11.3.0/api-v61")
+    if int(metadata["packageCount"]) != len(packages):
+        fail(f"{path}: Forge packageCount does not match package rows")
+    by_name = {package.name: package for package in packages}
+    if set(by_name) != {"control", "signal"}:
+        fail(f"{path}: Forge lock must contain exactly control and signal")
+    if by_name["control"].version != "4.2.3" or by_name["signal"].version != "1.4.8":
+        fail(f"{path}: unsupported control/signal package version")
+    return tuple(packages)
+
+
 def parse_override_lock(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
     for line_number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -438,6 +482,7 @@ def build_closure(
 
 def manifest_payload(
     lock: RuntimeLock,
+    forge_packages: tuple[LockedPackage, ...],
     override_lock: dict[str, str],
     override_lock_path: Path,
     assets: Path,
@@ -476,7 +521,7 @@ def manifest_payload(
                 "filename": package.filename,
                 "sha256": package.sha256,
             }
-            for package in lock.packages
+            for package in (*lock.packages, *forge_packages)
         ],
         "cxxRuntime": {
             "path": "libc++_shared.so",
@@ -615,6 +660,7 @@ def main() -> int:
 
     try:
         lock = parse_lock(lock_path)
+        forge_packages = parse_forge_lock(root / "native" / "octave-forge.lock")
         override_lock_path = root / "native" / OVERRIDE_LOCK_NAME
         override_lock = parse_override_lock(override_lock_path)
         if lock.schema_version != 1:
@@ -624,12 +670,49 @@ def main() -> int:
         if lock.octave_version != "11.3.0" or lock.octave_package_version != "2:11.3.0":
             fail(f"{lock_path}: Octave must remain pinned to 11.3.0")
         if args.lock_only:
-            print(f"Octave lock verification passed: {len(lock.packages)} packages")
+            print(
+                "Octave lock verification passed: "
+                f"{len(lock.packages)} Termux + {len(forge_packages)} Forge packages"
+            )
             return 0
         if not assets.is_dir() or not jni.is_dir():
             fail("packaged Octave assets or arm64-v8a jniLibs are missing")
 
         asset_paths = list(all_files(assets))
+        required_signal_assets = {
+            "usr/share/octave/packages/control-4.2.3/packinfo/DESCRIPTION",
+            "usr/share/octave/packages/signal-1.4.8/packinfo/DESCRIPTION",
+            "usr/share/octave/packages/signal-1.4.8/hilbert.m",
+            "usr/share/octave/packages/signal-1.4.8/butter.m",
+            "usr/share/octave/packages/signal-1.4.8/filtfilt.m",
+            "usr/share/octave/packages/signal-1.4.8/findpeaks.m",
+            "usr/share/octave/octave-forge-manifest.json",
+            "usr/share/octave/octave-forge.lock.sha256",
+        }
+        actual_asset_names = {path.relative_to(assets).as_posix() for path in asset_paths}
+        missing_signal_assets = sorted(required_signal_assets - actual_asset_names)
+        if missing_signal_assets:
+            fail("packaged Signal runtime is incomplete: " + ", ".join(missing_signal_assets))
+        signal_oct_root = (
+            "usr/lib/octave/packages/signal-1.4.8/"
+            "aarch64-unknown-linux-android"
+        )
+        expected_signal_modules = {
+            f"{signal_oct_root}/{name}"
+            for name in (
+                "__fwht__.oct",
+                "__ultrwin__.oct",
+                "cl2bp.oct",
+                "firpm.oct",
+                "medfilt1.oct",
+                "remez.oct",
+                "sosfilt.oct",
+                "upfirdn.oct",
+            )
+        }
+        missing_signal_modules = sorted(expected_signal_modules - actual_asset_names)
+        if missing_signal_modules:
+            fail("packaged Signal native modules are incomplete: " + ", ".join(missing_signal_modules))
         forbidden_x86 = [path for path in assets.rglob("*") if "x86_64" in path.as_posix()]
         if forbidden_x86:
             fail(f"x86_64 Octave assets are forbidden: {forbidden_x86[0]}")
@@ -675,6 +758,25 @@ def main() -> int:
         non_oct_plugins = [info.path for info in plugins if info.path.suffix != ".oct"]
         if non_oct_plugins:
             fail(f"unexpected ELF asset outside .oct plugins: {non_oct_plugins[0]}")
+        signal_entry_symbols = {
+            "__fwht__.oct": "G__fwht__",
+            "__ultrwin__.oct": "G__ultrwin__",
+            "cl2bp.oct": "Gcl2bp",
+            "firpm.oct": "Gfirpm",
+            "medfilt1.oct": "Gmedfilt1",
+            "remez.oct": "Gremez",
+            "sosfilt.oct": "Gsosfilt",
+            "upfirdn.oct": "Gupfirdn",
+        }
+        signal_plugins = {
+            info.path.name: info
+            for info in plugins
+            if signal_oct_root in info.path.relative_to(assets).as_posix()
+        }
+        for filename, symbol in signal_entry_symbols.items():
+            info = signal_plugins.get(filename)
+            if info is None or symbol not in info.defined:
+                fail(f"Signal module {filename} does not export Octave entry {symbol}")
 
         closure, errors = build_closure(entry, plugins, jni_by_name)
         if errors:
@@ -682,6 +784,7 @@ def main() -> int:
 
         expected_manifest = manifest_payload(
             lock,
+            forge_packages,
             override_lock,
             override_lock_path,
             assets,

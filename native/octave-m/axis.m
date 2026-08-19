@@ -25,6 +25,10 @@ function varargout = axis(varargin)
           a.axismode = 'tight';
         case {'auto', 'normal'}
           a.axismode = 'auto';
+        case 'xy'
+          a.ydirection = 'normal';
+        case 'ij'
+          a.ydirection = 'reverse';
       end
     end
   end

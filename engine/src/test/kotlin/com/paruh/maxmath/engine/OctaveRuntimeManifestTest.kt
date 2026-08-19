@@ -18,7 +18,9 @@ class OctaveRuntimeManifestTest {
               "abi":"arm64-v8a",
               "sourcePackages":[
                 {"name":"octave","version":"2:11.3.0","filename":"octave.deb","sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
-                {"name":"libc++","version":"29","filename":"libcxx.deb","sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+                {"name":"libc++","version":"29","filename":"libcxx.deb","sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
+                {"name":"control","version":"4.2.3","filename":"control.tar.gz","sha256":"1111111111111111111111111111111111111111111111111111111111111111"},
+                {"name":"signal","version":"1.4.8","filename":"signal.tar.gz","sha256":"2222222222222222222222222222222222222222222222222222222222222222"}
               ],
               "cxxRuntime":{"path":"libc++_shared.so","sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","packageVersion":"29","compilerMarkers":["Android clang version 21.0.0"]},
               "files":[
@@ -101,6 +103,20 @@ class OctaveRuntimeManifestTest {
     }
 
     @Test
+    fun rejectsRuntimeWithoutBundledSignalPackage() {
+        val json = validManifestJson().replace(
+            """,{"name":"signal","version":"1.4.8","filename":"signal.tar.gz","sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}""",
+            "",
+        )
+        try {
+            OctaveRuntimeManifest.parse(json)
+            fail("runtime without Signal should have been rejected")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+    }
+
+    @Test
     fun rejectsFractionalSchema() {
         val json = validManifestJson().replace("\"schemaVersion\":1", "\"schemaVersion\":1.5")
         try {
@@ -125,5 +141,5 @@ class OctaveRuntimeManifestTest {
     }
 
     private fun validManifestJson(): String =
-        """{"schemaVersion":1,"runtimeId":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","octaveVersion":"11.3.0","bridgeVersion":1,"abi":"arm64-v8a","sourcePackages":[{"name":"octave","version":"2:11.3.0","filename":"octave.deb","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},{"name":"libc++","version":"29","filename":"libcxx.deb","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}],"cxxRuntime":{"path":"libc++_shared.so","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","packageVersion":"29","compilerMarkers":["clang version 21"]},"files":[{"path":"maxmath/maxmath_init.m","size":12,"sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}],"jniFiles":[{"path":"libc++_shared.so","size":101,"sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}]}"""
+        """{"schemaVersion":1,"runtimeId":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","octaveVersion":"11.3.0","bridgeVersion":1,"abi":"arm64-v8a","sourcePackages":[{"name":"octave","version":"2:11.3.0","filename":"octave.deb","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},{"name":"libc++","version":"29","filename":"libcxx.deb","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},{"name":"control","version":"4.2.3","filename":"control.tar.gz","sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},{"name":"signal","version":"1.4.8","filename":"signal.tar.gz","sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}],"cxxRuntime":{"path":"libc++_shared.so","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","packageVersion":"29","compilerMarkers":["clang version 21"]},"files":[{"path":"maxmath/maxmath_init.m","size":12,"sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}],"jniFiles":[{"path":"libc++_shared.so","size":101,"sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}]}"""
 }

@@ -15,6 +15,8 @@ MIT License 不会覆盖或替代这些条款。
 | Matplotlib | 3.6.0 | 2D 图像渲染 | Matplotlib License；https://matplotlib.org/3.6.0/users/project/license.html |
 | NumPy | 1.23.3 | 数值数组与表达式求值 | BSD-3-Clause；https://github.com/numpy/numpy |
 | GNU Octave | 11.3.0 | Octave 控制台数值引擎（Termux 预编译 CLI） | GNU GPL-3.0-or-later；https://octave.org/ |
+| GNU Octave Signal | 1.4.8 | 离线信号处理函数与 ARM64 `.oct` 模块 | GPL-3.0-or-later / public domain；https://github.com/gnu-octave/octave-signal |
+| GNU Octave Control | 4.2.3 | Signal 包依赖的控制系统函数 | GPL-3.0-or-later，部分 SLICOT 文件为 BSD-3-Clause；https://github.com/gnu-octave/pkg-control |
 | ContourPy | 1.0.5 | 等高线计算 | BSD-3-Clause；https://github.com/contourpy/contourpy |
 | kiwisolver | 1.4.5 | Matplotlib 约束求解 | BSD-3-Clause；https://github.com/nucleic/kiwi |
 | Pillow | 9.2.0 | Python 图像支持 | HPND；https://github.com/python-pillow/Pillow/blob/9.2.0/LICENSE |
@@ -80,7 +82,7 @@ arm64-v8a 对应的 aarch64 包）。主要组件与许可证：
 
 以上清单以 Octave 的 ELF DT_NEEDED 闭包为准（native/package-octave-engine.sh
 自动收集）。每个包的精确版本、来源与校验和记录在 `native/octave-termux.lock`、
-`native/octave-16k-overrides.lock` 及打包生成的
+`native/octave-16k-overrides.lock`、`native/octave-forge.lock` 及打包生成的
 `assets/octave/runtime-manifest.json` 中；
 完整逐包许可证以 Termux 仓库的 .deb 元数据（usr/share/doc/*/copyright）为准。
 

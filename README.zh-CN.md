@@ -22,8 +22,9 @@
 ## 功能
 
 - Octave 控制台：MATLAB 风格命令行、工作区变量列表、.m 脚本编辑/导入/导出，
-  支持 plot/plot3/surf/contour/subplot/colormap/colorbar 实时交互绘图与 LaTeX
-  结果切换（数值引擎为 Termux 预编译的 GNU Octave 11.3.0，完全离线）
+  支持 plot/plot3/surf/contour/stem/imagesc/subplot/colormap/colorbar 交互绘图，
+  并内置 Signal 1.4.8 的 `hilbert`、`butter`、`filtfilt`、`findpeaks` 等工具
+  （数值引擎为 GNU Octave 11.3.0，完全离线）
 - 矩阵：行列式、逆、转置、秩、迹、特征值与特征向量
 - 方程组：支持 `x+y=1; 2x-y=3` 一类自然写法，也支持原始 Maxima 输入
 - 多项式：因式分解、最大公因式、求根、展开与化简
@@ -133,9 +134,13 @@ APK 中 `linearalgebra`、ECL 数据、归档文件集合和 Maxima/ECL JNI 哈�
 ~~~bash
 ./native/download-octave-termux.sh arm64-v8a
 ./native/build-octave-16k-overrides.sh
+./native/download-octave-forge.sh
+./native/build-octave-forge-android.sh arm64-v8a
 ./native/package-octave-engine.sh arm64-v8a
 ~~~
 
+Forge 两个步骤会校验并交叉编译锁定的 GNU Octave Signal 1.4.8 及其 Control 4.2.3
+依赖；引擎启动时自动注册和加载，常用信号处理函数无需联网安装。
 下载脚本只使用锁定归档重建干净 stage。打包脚本从 CLI 入口与 arm64 `.oct`
 模块沿 `DT_NEEDED` 收集实际闭包，保留匹配的 Termux `libc++_shared.so`，清理旧版
 及非 arm64 Octave 资产；新载荷在临时目录通过验证后才事务切换，并生成确定性的

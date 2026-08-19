@@ -46,6 +46,8 @@
     <string name="console_tab_scripts">脚本</string>
     <string name="console_input_hint">输入 Octave/MATLAB 命令，回车发送</string>
     <string name="console_run">运行</string>
+    <string name="console_history_previous">上一条命令</string>
+    <string name="console_history_next">下一条命令</string>
     <string name="console_preview">变量预览</string>
     <string name="console_latex">LaTeX</string>
     <string name="console_workspace">工作区变量（%1$d）</string>

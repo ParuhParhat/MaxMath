@@ -16,6 +16,7 @@ fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOCK="$ROOT/native/octave-termux.lock"
 OVERRIDE_LOCK="$ROOT/native/octave-16k-overrides.lock"
+FORGE_LOCK="$ROOT/native/octave-forge.lock"
 VERIFY="$ROOT/native/verify-octave-runtime.py"
 VERIFY_PAGE_SIZE="$ROOT/native/verify-elf-page-size.py"
 STAGE_ROOT="$ROOT/.build/octave-stage/arm64-v8a"
@@ -25,6 +26,7 @@ TARGET_JNI="$ROOT/app/src/main/jniLibs/arm64-v8a"
 TARGET_ASSETS="$ROOT/app/src/main/assets/octave"
 BRIDGE_SOURCE="$ROOT/native/octave-m"
 OVERRIDE_DIR="$ROOT/.build/dist/octave-16k-overrides/arm64-v8a"
+FORGE_DIR="$ROOT/.build/dist/octave-forge/arm64-v8a"
 PACKAGE_ROOT=""
 JNI=""
 ASSETS=""
@@ -107,11 +109,17 @@ done
 mkdir -p "$ROOT/.build"
 exec 9>"$LOCK_FILE"
 flock -n 9 || { echo "another Octave download/package operation is active" >&2; exit 1; }
-[[ -f "$LOCK" && -f "$OVERRIDE_LOCK" && -f "$VERIFY" && -f "$VERIFY_PAGE_SIZE" ]] || {
+[[ -f "$LOCK" && -f "$OVERRIDE_LOCK" && -f "$FORGE_LOCK" && -f "$VERIFY" && -f "$VERIFY_PAGE_SIZE" ]] || {
   echo "Octave lock/verifier/page-size verifier is missing" >&2
   exit 1
 }
 [[ -d "$STAGE" ]] || { echo "missing stage: run native/download-octave-termux.sh first" >&2; exit 1; }
+expected_forge_sha="$(sha256sum "$FORGE_LOCK" | awk '{print $1}')"
+actual_forge_sha="$(cat "$FORGE_DIR/octave-forge.lock.sha256" 2>/dev/null || true)"
+[[ "$actual_forge_sha" == "$expected_forge_sha" ]] || {
+  echo "missing or stale Forge build: run download/build-octave-forge first" >&2
+  exit 1
+}
 
 lock_value() {
   local key="$1"
@@ -208,12 +216,18 @@ cp "$CLI" "$JNI/liboctavebin.so"
 cp -a "$STAGE/share/octave/$VER/." "$ASSETS/usr/share/octave/$VER/"
 rm -rf "$ASSETS/usr/share/octave/$VER/doc" "$ASSETS/usr/share/octave/$VER/etc/tests"
 cp -a "$PLUGIN_SOURCE/." "$ASSETS/usr/lib/octave/$VER/oct/aarch64-unknown-linux-android/"
+cp -a "$FORGE_DIR/usr/share/octave/packages" "$ASSETS/usr/share/octave/"
+mkdir -p "$ASSETS/usr/lib/octave"
+cp -a "$FORGE_DIR/usr/lib/octave/packages" "$ASSETS/usr/lib/octave/"
+cp "$FORGE_DIR/octave-forge-manifest.json" "$ASSETS/usr/share/octave/"
+cp "$FORGE_DIR/octave-forge.lock.sha256" "$ASSETS/usr/share/octave/"
 cp "$BRIDGE_SOURCE/"*.m "$ASSETS/maxmath/"
 cp "$BRIDGE_SOURCE/private/"*.m "$ASSETS/maxmath/private/"
 
 # Traverse only the CLI and packaged .oct roots.  This is the runtime closure,
 # unlike the old "all ELF files in stage" union which copied unrelated packages.
-python3 - "$STAGE" "$JNI" "$CLI" "$PLUGIN_SOURCE" "$VER" <<'PYEOF'
+FORGE_PLUGIN_SOURCE="$ASSETS/usr/lib/octave/packages/signal-1.4.8/aarch64-unknown-linux-android"
+python3 - "$STAGE" "$JNI" "$CLI" "$PLUGIN_SOURCE" "$FORGE_PLUGIN_SOURCE" "$VER" <<'PYEOF'
 import os
 import re
 import shutil
@@ -222,8 +236,9 @@ import sys
 from collections import deque
 from pathlib import Path
 
-stage, jni, cli, plugin_root = map(Path, sys.argv[1:5])
-version = sys.argv[5]
+stage, jni, cli = map(Path, sys.argv[1:4])
+plugin_roots = [Path(value) for value in sys.argv[4:-1]]
+version = sys.argv[-1]
 system = {
     "libandroid.so", "libc.so", "libdl.so", "libEGL.so", "libGLESv1_CM.so",
     "libGLESv2.so", "libjnigraphics.so", "liblog.so", "libm.so",
@@ -254,7 +269,9 @@ for root in library_roots:
             if is_elf(path):
                 by_name.setdefault(filename, path)
 
-roots = [cli] + sorted(path for path in plugin_root.glob("*.oct") if is_elf(path))
+roots = [cli]
+for plugin_root in plugin_roots:
+    roots.extend(sorted(path for path in plugin_root.glob("*.oct") if is_elf(path)))
 queue = deque(roots)
 visited: set[Path] = set()
 copied: dict[str, Path] = {}

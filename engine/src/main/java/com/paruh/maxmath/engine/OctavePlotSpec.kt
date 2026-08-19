@@ -39,6 +39,14 @@ data class OctaveContour(
     val filled: Boolean = false,
 )
 
+data class OctaveImage(
+    val x: DoubleArray,
+    val y: DoubleArray,
+    val colors: DoubleArray,
+    val rows: Int,
+    val cols: Int,
+)
+
 data class OctaveText(
     val x: Double,
     val y: Double,
@@ -64,11 +72,14 @@ data class OctaveAxes(
     val lines3d: List<OctaveLine3d> = emptyList(),
     val surfaces: List<OctaveSurface> = emptyList(),
     val contours: List<OctaveContour> = emptyList(),
+    val images: List<OctaveImage> = emptyList(),
     val texts: List<OctaveText> = emptyList(),
     val azimuth: Double = 60.0,
     val elevation: Double = 30.0,
     val colormap: String = "viridis",
     val colorbar: Boolean = false,
+    val clim: DoubleArray? = null,
+    val yDirection: String = "normal",
 )
 
 data class OctaveFigure(
@@ -174,6 +185,23 @@ data class OctaveFigure(
                     }
                 }
             } ?: emptyList()
+            val images = obj.optJSONArray("images")?.let { arr ->
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val image = arr.getJSONObject(i)
+                        val colors = grid(image, "c")
+                        add(
+                            OctaveImage(
+                                x = doubles(image, "x"),
+                                y = doubles(image, "y"),
+                                colors = colors.values,
+                                rows = colors.rows,
+                                cols = colors.cols,
+                            ),
+                        )
+                    }
+                }
+            } ?: emptyList()
             val legend = obj.optJSONArray("legend")?.let { arr ->
                 buildList {
                     for (i in 0 until arr.length()) add(arr.getString(i))
@@ -217,11 +245,14 @@ data class OctaveFigure(
                 lines3d = lines3d,
                 surfaces = surfaces,
                 contours = contours,
+                images = images,
                 texts = texts,
                 azimuth = view.getOrElse(0) { 60.0 },
                 elevation = view.getOrElse(1) { 30.0 },
                 colormap = obj.optString("colormap", "viridis"),
                 colorbar = bool(obj, "colorbar"),
+                clim = doubles(obj, "clim"),
+                yDirection = obj.optString("ydirection", "normal"),
             )
         }
 

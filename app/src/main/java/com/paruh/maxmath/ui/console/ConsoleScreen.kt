@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
 
 package com.paruh.maxmath.ui.console
 
@@ -7,9 +10,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
@@ -29,19 +36,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -85,7 +87,9 @@ import com.paruh.maxmath.R
 import com.paruh.maxmath.engine.OctaveClient
 import com.paruh.maxmath.engine.OctaveFailure
 import com.paruh.maxmath.engine.OctaveFailureCode
+import com.paruh.maxmath.ui.components.FeedbackTextButton
 import com.paruh.maxmath.ui.components.LatexResult
+import com.paruh.maxmath.ui.icons.AppIcons
 import com.paruh.maxmath.ui.theme.MathMonoStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -181,7 +185,7 @@ internal fun ConsoleScaffold(
                 title = { Text(stringResource(R.string.module_console)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                        Icon(AppIcons.Navigation.Back, contentDescription = stringResource(R.string.back))
                     }
                 },
             )
@@ -284,6 +288,12 @@ internal fun ConsoleTab(
                                 )
                             }
                             TextButton(onClick = onOpenPlot) {
+                                Icon(
+                                    AppIcons.Action.ViewPlot,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
                                 Text(stringResource(R.string.console_view_plot))
                             }
                         }
@@ -321,6 +331,12 @@ internal fun ConsoleTab(
                     onClick = onCancel,
                     enabled = state.activity !is ConsoleActivity.Cancelling,
                 ) {
+                    Icon(
+                        AppIcons.Action.Stop,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -343,8 +359,18 @@ internal fun ConsoleTab(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onHistoryPrev) { Text("↑", style = MaterialTheme.typography.titleMedium) }
-            IconButton(onClick = onHistoryNext) { Text("↓", style = MaterialTheme.typography.titleMedium) }
+            IconButton(onClick = onHistoryPrev) {
+                Icon(
+                    AppIcons.Action.HistoryPrevious,
+                    contentDescription = stringResource(R.string.console_history_previous),
+                )
+            }
+            IconButton(onClick = onHistoryNext) {
+                Icon(
+                    AppIcons.Action.HistoryNext,
+                    contentDescription = stringResource(R.string.console_history_next),
+                )
+            }
             OutlinedTextField(
                 value = input,
                 onValueChange = onInputChange,
@@ -362,6 +388,12 @@ internal fun ConsoleTab(
                 onClick = onSubmit,
                 enabled = state.activity is ConsoleActivity.Idle && input.isNotBlank(),
             ) {
+                Icon(
+                    AppIcons.Action.Run,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.console_run))
             }
         }
@@ -382,9 +414,22 @@ private fun WorkspaceTab(
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = vm::refreshWorkspace, enabled = !state.running) {
-                Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.console_refresh))
+                Icon(AppIcons.Action.Refresh, contentDescription = stringResource(R.string.console_refresh))
             }
-            TextButton(onClick = { vm.clearVariable("") }, enabled = !state.running) {
+            TextButton(
+                onClick = { vm.clearVariable("") },
+                enabled = !state.running,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                ),
+            ) {
+                Icon(
+                    AppIcons.Action.ClearAll,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.console_clear_all))
             }
         }
@@ -427,9 +472,13 @@ private fun WorkspaceTab(
                             IconButton(
                                 onClick = { vm.clearVariable(v.name) },
                                 enabled = !state.running,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                ),
                             ) {
                                 Icon(
-                                    Icons.Default.Delete,
+                                    AppIcons.Action.Delete,
                                     contentDescription = stringResource(R.string.console_delete_var),
                                 )
                             }
@@ -481,11 +530,21 @@ private fun ScriptsTab(store: ScriptStore, vm: ConsoleViewModel, activity: Conso
     }
 
     Column(Modifier.fillMaxSize().padding(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             OutlinedButton(
                 onClick = { importLauncher.launch(arrayOf("text/plain", "application/octet-stream")) },
                 enabled = activity is ConsoleActivity.Idle,
             ) {
+                Icon(
+                    AppIcons.Action.Import,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.console_import))
             }
             OutlinedButton(
@@ -494,6 +553,12 @@ private fun ScriptsTab(store: ScriptStore, vm: ConsoleViewModel, activity: Conso
                 },
                 enabled = selected != null && activity is ConsoleActivity.Idle,
             ) {
+                Icon(
+                    AppIcons.Action.Export,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.console_export))
             }
             OutlinedButton(
@@ -512,6 +577,12 @@ private fun ScriptsTab(store: ScriptStore, vm: ConsoleViewModel, activity: Conso
                 },
                 enabled = activity is ConsoleActivity.Idle,
             ) {
+                Icon(
+                    AppIcons.Action.NewScript,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.console_new_script))
             }
         }
@@ -535,6 +606,12 @@ private fun ScriptsTab(store: ScriptStore, vm: ConsoleViewModel, activity: Conso
                     },
                     enabled = activity is ConsoleActivity.Idle,
                 ) {
+                    Icon(
+                        AppIcons.Action.Run,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.console_run_script))
                 }
                 if (activity !is ConsoleActivity.Idle) {
@@ -543,6 +620,12 @@ private fun ScriptsTab(store: ScriptStore, vm: ConsoleViewModel, activity: Conso
                         onClick = vm::cancel,
                         enabled = activity !is ConsoleActivity.Cancelling,
                     ) {
+                        Icon(
+                            AppIcons.Action.Stop,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.cancel))
                     }
                 }
@@ -554,8 +637,15 @@ private fun ScriptsTab(store: ScriptStore, vm: ConsoleViewModel, activity: Conso
                         reload()
                     },
                     enabled = activity is ConsoleActivity.Idle,
+                    colors = IconButtonDefaults.iconButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                    ),
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.console_delete_script))
+                    Icon(
+                        AppIcons.Action.Delete,
+                        contentDescription = stringResource(R.string.console_delete_script),
+                    )
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -703,19 +793,25 @@ internal fun ConsoleFailureCard(failure: OctaveFailure) {
                 modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Warning, contentDescription = null)
+                Icon(AppIcons.Status.Warning, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.error_detail),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
-                Icon(
-                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = stringResource(
-                        if (expanded) R.string.collapse_details else R.string.expand_details,
-                    ),
-                )
+                Crossfade(
+                    targetState = expanded,
+                    animationSpec = tween(durationMillis = 120),
+                    label = "consoleErrorDetailIcon",
+                ) { isExpanded ->
+                    Icon(
+                        if (isExpanded) AppIcons.Status.Collapse else AppIcons.Status.Expand,
+                        contentDescription = stringResource(
+                            if (isExpanded) R.string.collapse_details else R.string.expand_details,
+                        ),
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
             if (expanded) {
@@ -724,9 +820,11 @@ internal fun ConsoleFailureCard(failure: OctaveFailure) {
                     style = MathMonoStyle,
                     modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                 )
-                TextButton(onClick = { copyConsoleError(context, diagnostic) }) {
-                    Text(stringResource(R.string.copy_error))
-                }
+                FeedbackTextButton(
+                    label = stringResource(R.string.copy_error),
+                    onClick = { copyConsoleError(context, diagnostic) },
+                    icon = AppIcons.Action.Copy,
+                )
             } else {
                 Text(
                     summary,

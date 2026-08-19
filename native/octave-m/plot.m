@@ -8,7 +8,11 @@ function h = plot(varargin)
   if ~a.hold
     a = mm_new_axes();
   end
-  a.type = '2d';
+  % A line added with hold on overlays an imagesc heatmap; it must not
+  % replace the image renderer with a plain 2-D axes.
+  if ~strcmp(a.type, 'image')
+    a.type = '2d';
+  end
 
   i = 1;
   n = numel(args);

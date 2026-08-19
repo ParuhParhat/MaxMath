@@ -111,6 +111,30 @@ class OctavePlotSpecTest {
     }
 
     @Test
+    fun parsesScaledImageColorLimitsAndDirection() {
+        val spec = OctaveFigure.fromJson(
+            """
+            {
+              "layout":[1,1],
+              "axes":[{
+                "position":1,"type":"image","ydirection":"normal","clim":[-40,0],
+                "images":[{"x":[-20,20],"y":[0.1,40],"c":[[-40,-20],[-10,0]]}]
+              }]
+            }
+            """.trimIndent(),
+        )!!
+
+        val axes = spec.axes.single()
+        val image = axes.images.single()
+        assertEquals("image", axes.type)
+        assertEquals("normal", axes.yDirection)
+        assertArrayEquals(doubleArrayOf(-40.0, 0.0), axes.clim, 1e-9)
+        assertEquals(2, image.rows)
+        assertEquals(2, image.cols)
+        assertArrayEquals(doubleArrayOf(-40.0, -20.0, -10.0, 0.0), image.colors, 1e-9)
+    }
+
+    @Test
     fun toleratesMissingFields() {
         val spec = OctaveFigure.fromJson("""{"layout":[1,1],"axes":[]}""")!!
         assertEquals(0, spec.axes.size)

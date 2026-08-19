@@ -2,6 +2,7 @@ package com.paruh.maxmath.ui.console
 
 import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +57,7 @@ import com.paruh.maxmath.ui.plot.gl.PlotGlSurface
 import com.paruh.maxmath.ui.plot.GlGestureMath
 import com.paruh.maxmath.ui.theme.GlPalette
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -70,6 +72,7 @@ fun OctavePlotPanel(
     figure: OctaveFigure,
     modifier: Modifier = Modifier,
     stacked: Boolean = false,
+    stackedScrollState: ScrollState? = null,
 ) {
     if (figure.axes.isEmpty()) return
     val rows = figure.rows.coerceAtLeast(1)
@@ -91,7 +94,7 @@ fun OctavePlotPanel(
                             .aspectRatio(1.35f)
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                     ) {
-                        OctaveAxesView(axes)
+                        OctaveAxesView(axes, stackedScrollState)
                     }
                 }
             }
@@ -125,13 +128,16 @@ internal const val OCTAVE_PLOT_PANEL_TAG = "octave_plot_panel"
 internal const val OCTAVE_SUBPLOT_TAG_PREFIX = "octave_subplot_"
 
 @Composable
-private fun OctaveAxesView(axes: OctaveAxes) {
+private fun OctaveAxesView(axes: OctaveAxes, pageScroll: ScrollState? = null) {
     Box(Modifier.fillMaxSize()) {
         when {
-            axes.type == "3d" && axes.surfaces.isNotEmpty() -> OctaveGlPanel(GlPlotKind.SURFACE, axes)
-            axes.type == "contour" && axes.contours.isNotEmpty() -> OctaveGlPanel(GlPlotKind.CONTOUR, axes)
-            axes.type == "3d" && axes.lines3d.isNotEmpty() -> OctaveLine3dCanvas(axes)
-            else -> OctaveLineCanvas(axes)
+            axes.type == "3d" && axes.surfaces.isNotEmpty() ->
+                OctaveGlPanel(GlPlotKind.SURFACE, axes, pageScroll)
+            axes.type == "contour" && axes.contours.isNotEmpty() ->
+                OctaveGlPanel(GlPlotKind.CONTOUR, axes, pageScroll)
+            axes.type == "image" && axes.images.isNotEmpty() -> OctaveHeatmapPanel(axes, pageScroll)
+            axes.type == "3d" && axes.lines3d.isNotEmpty() -> OctaveLine3dCanvas(axes, pageScroll)
+            else -> OctaveLineCanvas(axes, pageScroll)
         }
         // 标题与坐标轴名用覆盖层，GL 画布不重复画文字。
         if (axes.title.isNotBlank()) {
@@ -190,7 +196,7 @@ private val lineColors = listOf(
 )
 
 @Composable
-private fun OctaveLineCanvas(axes: OctaveAxes) {
+private fun OctaveLineCanvas(axes: OctaveAxes, pageScroll: ScrollState? = null) {
     var range by remember(axes) {
         mutableStateOf(defaultRange(axes))
     }
@@ -209,7 +215,7 @@ private fun OctaveLineCanvas(axes: OctaveAxes) {
             .onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
             .pointerInput(axes) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    range = panZoom(range, pan, zoom, size)
+                    range = panZoom(range, remainingPlotPan(pan, zoom, pageScroll), zoom, size)
                 }
             },
     ) {
@@ -252,8 +258,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLines(
 
     // 数据线
     axes.lines.forEachIndexed { index, line ->
-        val color = lineColors[index % lineColors.size]
         val style = LineStyle.parse(line.style)
+        val color = style.color ?: lineColors[index % lineColors.size]
         val path = Path()
         var started = false
         val n = min(line.x.size, line.y.size)
@@ -394,7 +400,7 @@ private object LineStyle {
 }
 
 @Composable
-private fun OctaveGlPanel(kind: GlPlotKind, axes: OctaveAxes) {
+private fun OctaveGlPanel(kind: GlPlotKind, axes: OctaveAxes, pageScroll: ScrollState? = null) {
     val mesh = remember(axes, kind) {
         when (kind) {
             GlPlotKind.SURFACE -> buildSurfaceMesh(axes)
@@ -418,10 +424,11 @@ private fun OctaveGlPanel(kind: GlPlotKind, axes: OctaveAxes) {
             .onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
             .pointerInput(axes, kind) {
                 detectTransformGestures { _, pan, zoom, _ ->
+                    val plotPan = remainingPlotPan(pan, zoom, pageScroll)
                     state = when (kind) {
-                        GlPlotKind.SURFACE -> GlGestureMath.apply3d(state, pan, zoom)
+                        GlPlotKind.SURFACE -> GlGestureMath.apply3d(state, plotPan, zoom)
                         GlPlotKind.CONTOUR -> GlGestureMath.applyContour(
-                            state, pan, zoom, size.width, size.height,
+                            state, plotPan, zoom, size.width, size.height,
                         )
                     }
                     controller.setState(state)
@@ -434,16 +441,141 @@ private fun OctaveGlPanel(kind: GlPlotKind, axes: OctaveAxes) {
             palette = GlPalette.Light,
         )
         if (axes.colorbar) {
+            val limits = axes.colorLimits(mesh.zMin.toDouble(), mesh.zMax.toDouble())
             ColorBar(
                 colormap = axes.colormap,
-                zMin = mesh.zMin.toDouble(),
-                zMax = mesh.zMax.toDouble(),
+                zMin = limits.first,
+                zMax = limits.second,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 24.dp, end = 4.dp),
             )
         }
     }
+}
+
+@Composable
+private fun OctaveHeatmapPanel(axes: OctaveAxes, pageScroll: ScrollState? = null) {
+    val image = axes.images.firstOrNull() ?: return
+    val finite = image.colors.filter(Double::isFinite)
+    val fallbackMin = finite.minOrNull() ?: 0.0
+    val fallbackMax = finite.maxOrNull()?.takeIf { it > fallbackMin } ?: (fallbackMin + 1.0)
+    val limits = axes.colorLimits(fallbackMin, fallbackMax)
+    Box(Modifier.fillMaxSize()) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(axes) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        remainingPlotPan(pan, zoom, pageScroll)
+                    }
+                },
+        ) {
+            drawRect(Color.White)
+            if (image.rows <= 0 || image.cols <= 0) return@Canvas
+            val cellWidth = size.width / image.cols
+            val cellHeight = size.height / image.rows
+            val span = (limits.second - limits.first).takeIf { it > 0.0 } ?: 1.0
+            for (row in 0 until image.rows) {
+                val displayRow = if (axes.yDirection.equals("reverse", ignoreCase = true)) {
+                    row
+                } else {
+                    image.rows - row - 1
+                }
+                for (column in 0 until image.cols) {
+                    val value = image.colors.getOrNull(row * image.cols + column) ?: Double.NaN
+                    val color = if (value.isFinite()) {
+                        MatlabColormaps.color(
+                            axes.colormap,
+                            ((value - limits.first) / span).toFloat().coerceIn(0f, 1f),
+                        )
+                    } else {
+                        Color.Transparent
+                    }
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(column * cellWidth, displayRow * cellHeight),
+                        size = Size(cellWidth + 1f, cellHeight + 1f),
+                    )
+                }
+            }
+            val xRange = image.x.finiteRange(1.0, image.cols.toDouble())
+            val yRange = image.y.finiteRange(1.0, image.rows.toDouble())
+            val xSpan = (xRange.second - xRange.first).takeIf { it > 0.0 } ?: 1.0
+            val ySpan = (yRange.second - yRange.first).takeIf { it > 0.0 } ?: 1.0
+            fun sx(value: Double): Float =
+                ((value - xRange.first) / xSpan * size.width).toFloat()
+            fun sy(value: Double): Float = if (axes.yDirection.equals("reverse", true)) {
+                ((value - yRange.first) / ySpan * size.height).toFloat()
+            } else {
+                ((yRange.second - value) / ySpan * size.height).toFloat()
+            }
+            axes.lines.forEachIndexed { index, line ->
+                val style = LineStyle.parse(line.style)
+                val color = style.color ?: lineColors[index % lineColors.size]
+                val path = Path()
+                var started = false
+                val count = min(line.x.size, line.y.size)
+                for (point in 0 until count) {
+                    val x = line.x[point]
+                    val y = line.y[point]
+                    if (!x.isFinite() || !y.isFinite()) {
+                        started = false
+                        continue
+                    }
+                    val position = Offset(sx(x), sy(y))
+                    if (started) path.lineTo(position.x, position.y)
+                    else {
+                        path.moveTo(position.x, position.y)
+                        started = true
+                    }
+                    if (style.marker != null) drawCircle(color, 4f, position)
+                }
+                drawPath(path, color, style = Stroke(width = 2.2f))
+            }
+        }
+        if (axes.colorbar) {
+            ColorBar(
+                colormap = axes.colormap,
+                zMin = limits.first,
+                zMax = limits.second,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 4.dp),
+            )
+        }
+    }
+}
+
+private fun DoubleArray.finiteRange(defaultMin: Double, defaultMax: Double): Pair<Double, Double> {
+    var minimum = Double.POSITIVE_INFINITY
+    var maximum = Double.NEGATIVE_INFINITY
+    for (value in this) {
+        if (value.isFinite()) {
+            minimum = min(minimum, value)
+            maximum = max(maximum, value)
+        }
+    }
+    return if (minimum.isFinite() && maximum.isFinite() && maximum > minimum) {
+        minimum to maximum
+    } else {
+        defaultMin to defaultMax
+    }
+}
+
+private fun OctaveAxes.colorLimits(fallbackMin: Double, fallbackMax: Double): Pair<Double, Double> {
+    val values = clim
+    return if (values != null && values.size >= 2 && values[0].isFinite() &&
+        values[1].isFinite() && values[1] > values[0]
+    ) {
+        values[0] to values[1]
+    } else {
+        fallbackMin to fallbackMax
+    }
+}
+
+private fun remainingPlotPan(pan: Offset, zoom: Float, pageScroll: ScrollState?): Offset {
+    if (pageScroll == null || abs(zoom - 1f) > 0.01f || pan.y == 0f) return pan
+    val consumed = pageScroll.dispatchRawDelta(-pan.y)
+    return Offset(pan.x, pan.y + consumed)
 }
 
 internal fun octaveGlViewState(axes: OctaveAxes, kind: GlPlotKind): GlViewState =
@@ -513,7 +645,7 @@ private fun ColorBar(colormap: String, zMin: Double, zMax: Double, modifier: Mod
 }
 
 @Composable
-private fun OctaveLine3dCanvas(axes: OctaveAxes) {
+private fun OctaveLine3dCanvas(axes: OctaveAxes, pageScroll: ScrollState? = null) {
     var azimuth by remember(axes) { mutableFloatStateOf(axes.azimuth.toFloat()) }
     var elevation by remember(axes) { mutableFloatStateOf(axes.elevation.toFloat()) }
     var size by remember { mutableStateOf(Size(1f, 1f)) }
@@ -523,8 +655,9 @@ private fun OctaveLine3dCanvas(axes: OctaveAxes) {
             .onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
             .pointerInput(axes) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    azimuth = (azimuth - pan.x * 0.5f) % 360f
-                    elevation = (elevation + pan.y * 0.5f).coerceIn(-89f, 89f)
+                    val plotPan = remainingPlotPan(pan, zoom, pageScroll)
+                    azimuth = (azimuth - plotPan.x * 0.5f) % 360f
+                    elevation = (elevation + plotPan.y * 0.5f).coerceIn(-89f, 89f)
                 }
             },
     ) {

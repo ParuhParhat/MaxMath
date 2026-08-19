@@ -377,6 +377,71 @@ try:
         " 50.0 Hz", " 120.0 Hz"
     ], fft_spec
 
+    # Signal-analysis scripts commonly start with stem() and imagesc().  They
+    # must remain inside the MaxMath bridge instead of falling through to
+    # Octave's native handle-graphics axes/newplot path.
+    stem_output, request_id = run(
+        "figure; stem([0 1 2],[1 3 2],'filled'); "
+        "xlabel('element'); ylabel('delay')"
+    )
+    assert not any(line.startswith("MAXMATH_ERROR ") for line in stem_output), stem_output
+    stem_axes = plot_spec(request_id)["axes"][0]
+    assert stem_axes["type"] == "2d", stem_axes
+    assert len(stem_axes["lines"]) == 1, stem_axes
+    assert stem_axes["lines"][0]["x"] == [0, 0, None, 1, 1, None, 2, 2], stem_axes
+    assert stem_axes["lines"][0]["y"] == [0, 1, None, 0, 3, None, 0, 2], stem_axes
+
+    image_output, request_id = run(
+        "figure; imagesc([10 20],[1 2],[1 2;3 4]); "
+        "axis xy; caxis([1 4]); colormap jet; colorbar"
+    )
+    assert not any(line.startswith("MAXMATH_ERROR ") for line in image_output), image_output
+    image_axes = plot_spec(request_id)["axes"][0]
+    assert image_axes["type"] == "image", image_axes
+    assert image_axes["images"] == [
+        {"x": [10, 20], "y": [1, 2], "c": [[1, 2], [3, 4]]}
+    ], image_axes
+    assert image_axes["clim"] == [1, 4], image_axes
+    assert image_axes["ydirection"] == "normal", image_axes
+
+    overlay_output, request_id = run(
+        "figure; imagesc([-1 1],[0 2],[1 2;3 4]); axis xy; hold on; "
+        "plot([-0.5 0.5],[0 1],'w^','MarkerFaceColor','w'); caxis([1 4])"
+    )
+    assert not any(line.startswith("MAXMATH_ERROR ") for line in overlay_output), overlay_output
+    overlay_axes = plot_spec(request_id)["axes"][0]
+    assert overlay_axes["type"] == "image", overlay_axes
+    assert len(overlay_axes["images"]) == 1, overlay_axes
+    assert len(overlay_axes["lines"]) == 1, overlay_axes
+
+    # Reduced form of the reported phased-array/TFM script.  Keep the exact
+    # stem -> imagesc/axis/hold/plot/caxis combinations without its long
+    # numerical loop so graphics regressions remain fast to diagnose.
+    phased_array_output, request_id = run(
+        "N=16; x_elem=((0:N-1)-(N-1)/2)*0.6; delays=(0:N-1)/100; "
+        "figure; stem(x_elem,delays,'filled'); grid on; "
+        "x_grid=linspace(-20,20,20); z_grid=linspace(0.1,40,24); "
+        "[GX,GZ]=meshgrid(x_grid,z_grid); field=-abs(sin(GX/5).*cos(GZ/8)); "
+        "figure; imagesc(x_grid,z_grid,field); axis xy; colormap jet; colorbar; "
+        "hold on; plot(x_elem,zeros(1,N),'w^','MarkerFaceColor','w'); caxis([-1 0]); "
+        "figure; imagesc(x_grid,z_grid,field/2); axis xy; colormap jet; colorbar; "
+        "hold on; plot(2,25,'wo','MarkerSize',10,'LineWidth',2); caxis([-1 0])"
+    )
+    assert not any(
+        line.startswith("MAXMATH_ERROR ") for line in phased_array_output
+    ), phased_array_output
+    phased_axes = plot_spec(request_id)["axes"][0]
+    assert phased_axes["type"] == "image", phased_axes
+    assert phased_axes["clim"] == [-1, 0], phased_axes
+
+    animation_output, request_id = run(
+        "figure; for frame=1:4; plot(1:8,sin((1:8)+frame/4)); drawnow; end"
+    )
+    assert not any(
+        line.startswith("MAXMATH_ERROR ") for line in animation_output
+    ), animation_output
+    assert len(plot_spec(request_id)["axes"][0]["lines"]) == 1
+
     _, request_id = run(f"{xyz}; figure; contour(X,Y,Z,[120 180])")
     contour = plot_spec(request_id)["axes"][0]["contours"][0]
     assert contour["x"] == [[10, 20], [10, 20]], contour

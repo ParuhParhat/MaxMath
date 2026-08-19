@@ -1,16 +1,22 @@
 package com.paruh.maxmath.ui.console
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.paruh.maxmath.engine.OctaveEvent
 import com.paruh.maxmath.engine.OctaveFigure
@@ -129,6 +135,38 @@ class ConsolePlotNavigationStateTest {
         compose.onNodeWithTag(OCTAVE_PLOT_SCREEN_TAG).assertExists()
         compose.onNodeWithTag("${OCTAVE_SUBPLOT_TAG_PREFIX}1").assertExists()
         compose.onNodeWithTag("${OCTAVE_SUBPLOT_TAG_PREFIX}2").assertExists()
+    }
+
+    @Test
+    fun draggingOnAPlotCardCanReachTheFourthSubplot() {
+        val axes = (1..4).joinToString(",") { position ->
+            """{"position":$position,"type":"2d","lines":[{"x":[0,1],"y":[0,$position]}]}"""
+        }
+        val figure = requireNotNull(
+            OctaveFigure.fromJson("""{"layout":[4,1],"axes":[$axes]}"""),
+        )
+        lateinit var plotScroll: ScrollState
+        compose.setContent {
+            plotScroll = rememberScrollState()
+            Box(Modifier.size(width = 360.dp, height = 640.dp)) {
+                OctavePlotScreen(
+                    ConsoleUiState(plot = figure),
+                    onBack = {},
+                    scrollState = plotScroll,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("${OCTAVE_SUBPLOT_TAG_PREFIX}1").assertIsDisplayed()
+        compose.onNodeWithTag("${OCTAVE_SUBPLOT_TAG_PREFIX}4").assertIsNotDisplayed()
+        compose.onNodeWithTag("${OCTAVE_SUBPLOT_TAG_PREFIX}1").performTouchInput {
+            swipeUp(startY = bottom - 20f, endY = top + 20f, durationMillis = 500)
+        }
+        compose.runOnIdle {
+            assertTrue("plot gesture must advance the page scroll", plotScroll.value > 0)
+            plotScroll.dispatchRawDelta(Float.MAX_VALUE)
+        }
+        compose.onNodeWithTag("${OCTAVE_SUBPLOT_TAG_PREFIX}4").assertIsDisplayed()
     }
 
     @Test

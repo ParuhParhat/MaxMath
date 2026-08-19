@@ -116,6 +116,8 @@ Octave 运行时同样只支持 `arm64-v8a`。`octave-termux.lock` 固定 GNU Oc
 ~~~bash
 ./download-octave-termux.sh arm64-v8a
 ./build-octave-16k-overrides.sh
+./download-octave-forge.sh
+./build-octave-forge-android.sh arm64-v8a
 ./package-octave-engine.sh arm64-v8a
 ~~~
 
@@ -125,6 +127,12 @@ Octave 运行时同样只支持 `arm64-v8a`。`octave-termux.lock` 固定 GNU Oc
 运行库只从 `octave-cli-11.3.0` 与 arm64 `.oct` 的实际
 `DT_NEEDED` 闭包收集。恢复 Maxima、Chaquopy 等已有 JNI 文件时不会覆盖新生成的
 Octave 文件，锁定的 Termux libc++ 始终优先。
+
+`octave-forge.lock` 另行固定 GNU Octave Signal 1.4.8 与 Control 4.2.3 的官方发布
+归档及 SHA-256。Signal 的 8 个 C/C++ `.oct` 模块使用同一 NDK 交叉编译并通过
+16 KiB LOAD 对齐门禁；M 文件、包注册信息和 ARM64 模块一起进入运行时。可用
+`MAXMATH_ANDROID_NDK_ROOT` 覆盖默认 `/opt/android-sdk/ndk/27.2.12479018`，并运行
+`./test-octave-signal.sh` 验证 `pkg load signal` 与常用函数。
 
 Termux 当前提供的 `libandroid-complex-math` 与 libwebp 二进制仍含 4 KiB
 `PT_LOAD` 段。`octave-16k-overrides.lock` 固定 Android/Google 与 WebM 官方源码

@@ -12,11 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,8 +35,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.paruh.maxmath.R
+import com.paruh.maxmath.ui.components.FeedbackTextButton
 import com.paruh.maxmath.ui.components.LatexResult
+import com.paruh.maxmath.ui.icons.AppIcons
 import com.paruh.maxmath.ui.theme.MathMonoStyle
+import com.paruh.maxmath.ui.theme.Sizing
+import com.paruh.maxmath.ui.theme.Spacing
 
 internal const val VARIABLE_DETAIL_VALUE_TAG = "variable_detail_value"
 internal const val OCTAVE_PLOT_SCREEN_TAG = "octave_plot_screen"
@@ -61,7 +63,7 @@ fun VariableDetailScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            AppIcons.Navigation.Back,
                             contentDescription = stringResource(R.string.back),
                         )
                     }
@@ -107,6 +109,12 @@ fun VariableDetailScreen(
             state.failure?.let { ConsoleFailureCard(it) }
             if (!state.running && state.failure != null) {
                 Button(onClick = viewModel::retrySelectedVariable) {
+                    Icon(
+                        AppIcons.Action.Retry,
+                        contentDescription = null,
+                        modifier = Modifier.size(Sizing.iconSmall),
+                    )
+                    Spacer(Modifier.width(Spacing.xs))
                     Text(stringResource(R.string.console_retry))
                 }
             }
@@ -145,9 +153,11 @@ fun VariableDetailScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { copyVariable(context, name.orEmpty(), previewText) }) {
-                            Text(stringResource(R.string.console_copy_value))
-                        }
+                        FeedbackTextButton(
+                            label = stringResource(R.string.console_copy_value),
+                            onClick = { copyVariable(context, name.orEmpty(), previewText) },
+                            icon = AppIcons.Action.Copy,
+                        )
                     }
                 }
             }
@@ -156,7 +166,11 @@ fun VariableDetailScreen(
 }
 
 @Composable
-fun OctavePlotScreen(state: ConsoleUiState, onBack: () -> Unit) {
+fun OctavePlotScreen(
+    state: ConsoleUiState,
+    onBack: () -> Unit,
+    scrollState: androidx.compose.foundation.ScrollState? = null,
+) {
     val plot = state.plot
     Scaffold(
         topBar = {
@@ -165,7 +179,7 @@ fun OctavePlotScreen(state: ConsoleUiState, onBack: () -> Unit) {
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            AppIcons.Navigation.Back,
                             contentDescription = stringResource(R.string.back),
                         )
                     }
@@ -179,15 +193,21 @@ fun OctavePlotScreen(state: ConsoleUiState, onBack: () -> Unit) {
                 modifier = Modifier.padding(padding).padding(16.dp),
             )
         } else {
+            val plotScroll = scrollState ?: rememberScrollState()
             Column(
                 Modifier
                     .fillMaxSize()
                     .padding(padding)
                     .padding(horizontal = 12.dp)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(plotScroll)
                     .testTag(OCTAVE_PLOT_SCREEN_TAG),
             ) {
-                OctavePlotPanel(plot, Modifier.fillMaxWidth(), stacked = true)
+                OctavePlotPanel(
+                    plot,
+                    Modifier.fillMaxWidth(),
+                    stacked = true,
+                    stackedScrollState = plotScroll,
+                )
             }
         }
     }
